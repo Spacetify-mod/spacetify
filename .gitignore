@@ -7,3 +7,7 @@
 *.swp
 .DS_Store
 Thumbs.db
+
+# Local working files, kept out of the repository
+/captures-installateur/
+/catalogue-spicetify.md

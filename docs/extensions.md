@@ -202,6 +202,7 @@ await spacetify.player.addToQueue("spotify:track:6rqhFgbbKwnb9MLmUQDhG6");
 | `getVolume()`, `setVolume(volume)`  | From 0 to 1                                                  |
 | `queue()`                           | `{ current, queued, next }`: what plays, what was added with *Add to queue*, what comes next |
 | `addToQueue(uris)`                  | One URI or a list                                            |
+| `playNext(uris)`                    | Like `addToQueue`, but before everything already queued      |
 | `removeFromQueue(uris)`             | Takes back tracks added to the queue                         |
 | `clearQueue()`                      | Empties what was added to the queue                          |
 
@@ -232,13 +233,64 @@ const tracks = await spacetify.library.tracks("spotify:playlist:37i9dQZF1DXcBWIG
 spacetify.log.info(tracks.length, "tracks");
 ```
 
-`library.tracks(uri)` gives every track of a playlist (`spotify:playlist:…`)
-or of Liked Songs (`spotify:collection:tracks`), in order, read page by page
-from the services Spotify's own pages use (20 000 at most). Each track has
-the same fields as `player.state().track`. Tracks that cannot play here are
-left out. Other URIs (albums, artists) are refused: play them, then read
-`player.queue()`. Like the queue, it needs Spotify's player services
-(`player.available`).
+`library.tracks(uri)` gives every track of a playlist (`spotify:playlist:…`),
+an album (`spotify:album:…`) or Liked Songs (`spotify:collection:tracks`), in
+order, read page by page from the services Spotify's own pages use (20 000 at
+most). Each track has the same fields as `player.state().track`. Tracks that
+cannot play here are left out. Other URIs (artists) are refused: play them,
+then read `player.queue()`.
+
+| Member                                  | What it does                                                   |
+| --------------------------------------- | -------------------------------------------------------------- |
+| `tracks(uri)`                           | Every track of a playlist, an album or Liked Songs             |
+| `contains(uris)`                        | For each URI, `true` if it is in the library (Liked Songs for tracks) |
+| `save(uris)`, `unsave(uris)`            | Adds to or takes out of the library (likes or unlikes tracks)  |
+| `playlists()`                           | The library's playlists, folders opened: `{ uri, name, description, owner, isOwnedBySelf, totalLength, image }` |
+| `createPlaylist(name, options?)`        | Makes a playlist at the top of the library and returns its URI; `options.tracks` fills it, `options.description` describes it |
+| `addToPlaylist(playlistUri, uris)`      | Adds tracks at the end of a playlist                           |
+
+Everything here acts on the listener's own account, as if they had clicked
+it: an extension that makes or changes playlists should say so, and only do
+it when asked.
+
+### `spacetify.catalog`
+
+What Spotify knows about a track, an album or an artist, read with the same
+requests as Spotify's own pages. Every function returns a promise.
+
+```js
+const track = await spacetify.catalog.track("spotify:track:4uLU6hMCjMI75M1A2tKUQC");
+spacetify.log.info(track.name, track.playcount, track.date.iso); // "Never Gonna…", 1210157619, "1987-11-12"
+const found = await spacetify.catalog.searchTracks("bohemian rhapsody", { limit: 5 });
+```
+
+| Function                        | What it gives                                                    |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `track(uri)`                    | The fields of `player.state().track`, plus `playcount`, `trackNumber` and `date` (the album's release date) |
+| `album(uri)`                    | `{ uri, name, type, date, label, copyright, artists, image, tracks }`; each track has its `playcount` |
+| `artist(uri)`                   | `{ uri, name, biography, image, header, gallery, followers, monthlyListeners, topTracks }` |
+| `playlist(uri)`                 | `{ uri, name, description, owner, isOwnedBySelf, totalLength, image }` |
+| `recommendedTracks(playlistUri, options?)` | The songs Spotify suggests for a playlist (its *Enhance* songs), each with its `popularity` (`options.limit`, 100 at most, and `options.skip`, URIs to leave out) |
+| `searchTracks(text, options?)`  | Tracks found by Spotify's search, best first (`options.limit`, 50 at most, and `options.offset`) |
+| `audioFeatures(uri)`            | `{ tempo, energy, danceability, valence, acousticness, instrumentalness, liveness, speechiness, loudness, key, mode, timeSignature }`, or `null` |
+| `lyrics(uri)`                   | Spotify's lyrics: `{ sync, provider, language, lines }`, or `null`. `sync` is `"line"`, `"syllable"` or `"none"`; each line has `start`, `end`, `text` and `syllables` |
+
+A `date` is `{ iso, precision, year }`, where `iso` is as precise as Spotify
+knows it (`"1987-11-12"`, `"1987-11"` or `"1987"`) and `precision` says
+which (`"day"`, `"month"`, `"year"`).
+
+**How it works.** Spotify's pages ask its servers with named requests.
+spacetify reads their names from the text of Spotify's code, without running
+or changing any of it, and sends them through Spotify's own loader, signed
+in like its pages. The account's login never reaches extensions. If a
+Spotify update renames a request, the function rejects with a clear error
+until spacetify follows.
+
+### `spacetify.window.setControlsVisible(visible)` and `spacetify.openUrl(url)`
+
+`window.setControlsVisible(false)` hides the window's minimize, maximize and
+close buttons; `true` shows them again. `openUrl(url)` opens an `http` or
+`https` page in the computer's browser.
 
 ### `spacetify.ui`
 
@@ -338,6 +390,9 @@ they do has an equivalent:
 | `Spicetify.Player.data`, the `songchange` event   | `player.state()`, `player.onTrackChange`      |
 | `Spicetify.addToQueue`, `Platform.PlayerAPI`      | `player.addToQueue`, `player.queue()`         |
 | `Platform.PlaylistAPI.getContents`, `LibraryAPI.getTracks` | `library.tracks(uri)`                |
+| `Platform.RootlistAPI`, `PlaylistAPI.add`, `LibraryAPI.contains` | `library.playlists`, `createPlaylist`, `addToPlaylist`, `contains` |
+| `Spicetify.GraphQL.Request(getAlbum…)`, `CosmosAsync` | `spacetify.catalog`                    |
+| `PlayerAPI.insertIntoQueue`                       | `player.playNext`                             |
 | `Spicetify.Platform.History.push`, `listen`       | `spacetify.navigate`, `spacetify.onNavigate`  |
 | `Spicetify.Topbar.Button`, `Playbar.Button`       | `ui.topbarButton`, `ui.playbarButton`         |
 | `Spicetify.ContextMenu.Item`                      | `ui.contextMenuItem`                          |

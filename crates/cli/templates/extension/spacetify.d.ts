@@ -40,8 +40,17 @@ declare namespace Spacetify {
     readonly settings: Settings;
     /** What plays, and how to control it. */
     readonly player: Player;
-    /** The tracks of a playlist or of Liked Songs. */
+    /** The listener's library: tracks, likes and playlists. */
     readonly library: Library;
+    /** What Spotify knows about a track, an album, an artist or a playlist. */
+    readonly catalog: Catalog;
+    /** Spotify's window. */
+    readonly window: {
+      /** Shows or hides the minimize, maximize and close buttons. */
+      setControlsVisible(visible: boolean): Promise<void>;
+    };
+    /** Opens an http or https page in the computer's browser. */
+    openUrl(url: string): void;
     /** Buttons, right-click menu entries, popups and pages. */
     readonly ui: Ui;
     /** Keyboard shortcuts. */
@@ -141,6 +150,8 @@ declare namespace Spacetify {
 
     queue(): Promise<Queue>;
     addToQueue(uris: string | string[]): Promise<void>;
+    /** Like addToQueue, but before everything already queued. */
+    playNext(uris: string | string[]): Promise<void>;
     /** Takes tracks added with addToQueue (or "Add to queue") out of the queue. */
     removeFromQueue(uris: string | string[]): Promise<void>;
     clearQueue(): Promise<void>;
@@ -148,11 +159,124 @@ declare namespace Spacetify {
 
   interface Library {
     /**
-     * Every track of a playlist ("spotify:playlist:…") or of Liked Songs
-     * ("spotify:collection:tracks"), in order. Tracks that cannot play here
-     * are left out. Rejects for other URIs.
+     * Every track of a playlist ("spotify:playlist:…"), an album
+     * ("spotify:album:…") or Liked Songs ("spotify:collection:tracks"), in
+     * order. Tracks that cannot play here are left out. Rejects for other URIs.
      */
     tracks(uri: string): Promise<readonly Track[]>;
+    /** For each URI, true if it is in the library (Liked Songs for tracks). */
+    contains(uris: string | string[]): Promise<readonly boolean[]>;
+    /** Adds to the library (likes tracks). */
+    save(uris: string | string[]): Promise<void>;
+    /** Takes out of the library (unlikes tracks). */
+    unsave(uris: string | string[]): Promise<void>;
+    /** The library's playlists, folders opened. */
+    playlists(): Promise<readonly Playlist[]>;
+    /** Makes a playlist at the top of the library and returns its URI. */
+    createPlaylist(name: string, options?: { tracks?: string[]; description?: string }): Promise<string>;
+    /** Adds tracks at the end of a playlist. */
+    addToPlaylist(playlistUri: string, uris: string | string[]): Promise<void>;
+  }
+
+  interface Playlist {
+    readonly uri: string;
+    readonly name: string;
+    readonly description: string;
+    readonly owner: { readonly uri: string | null; readonly name: string } | null;
+    readonly isOwnedBySelf: boolean;
+    readonly totalLength: number;
+    readonly image: string | null;
+  }
+
+  /** A date as precise as Spotify knows it. */
+  interface ReleaseDate {
+    /** "1987-11-12", "1987-11" or "1987". */
+    readonly iso: string;
+    readonly precision: "day" | "month" | "year";
+    readonly year: number;
+  }
+
+  interface CatalogTrack extends Track {
+    /** How many times it was played on Spotify, or null. */
+    readonly playcount: number | null;
+    readonly trackNumber: number | null;
+    readonly discNumber: number | null;
+  }
+
+  interface Album {
+    readonly uri: string;
+    readonly name: string;
+    /** "album", "single", "compilation", "ep"… */
+    readonly type: string;
+    readonly date: ReleaseDate | null;
+    readonly label: string;
+    readonly copyright: readonly string[];
+    readonly artists: readonly { readonly uri: string; readonly name: string }[];
+    readonly image: string | null;
+    readonly tracks: readonly CatalogTrack[];
+  }
+
+  interface Artist {
+    readonly uri: string;
+    readonly name: string;
+    readonly biography: string;
+    readonly image: string | null;
+    readonly header: string | null;
+    readonly gallery: readonly string[];
+    readonly followers: number | null;
+    readonly monthlyListeners: number | null;
+    readonly topTracks: readonly CatalogTrack[];
+  }
+
+  interface AudioFeatures {
+    /** Beats per minute. */
+    readonly tempo?: number;
+    /** These go from 0 to 1. */
+    readonly energy?: number;
+    readonly danceability?: number;
+    /** How happy it sounds, from 0 to 1. */
+    readonly valence?: number;
+    readonly acousticness?: number;
+    readonly instrumentalness?: number;
+    readonly liveness?: number;
+    readonly speechiness?: number;
+    /** In decibels, usually between -60 and 0. */
+    readonly loudness?: number;
+    /** 0 = C, 1 = C♯… 11 = B; -1 if unknown. */
+    readonly key?: number;
+    /** 1 = major, 0 = minor. */
+    readonly mode?: number;
+    readonly timeSignature?: number;
+  }
+
+  interface Lyrics {
+    readonly sync: "line" | "syllable" | "none";
+    readonly provider: string;
+    readonly language: string;
+    readonly lines: readonly {
+      /** In milliseconds. */
+      readonly start: number;
+      readonly end: number;
+      readonly text: string;
+      readonly syllables: readonly { readonly start: number; readonly end: number; readonly text: string }[];
+    }[];
+  }
+
+  interface Catalog {
+    track(uri: string): Promise<CatalogTrack & { readonly date: ReleaseDate | null }>;
+    album(uri: string): Promise<Album>;
+    artist(uri: string): Promise<Artist>;
+    playlist(uri: string): Promise<Playlist>;
+    /** The songs Spotify suggests for a playlist (its "Enhance" songs). */
+    recommendedTracks(
+      playlistUri: string,
+      options?: { limit?: number; skip?: string[] },
+    ): Promise<readonly (Track & { readonly popularity: number | null })[]>;
+    /** Tracks found by Spotify's search, best first (limit: 50 at most). */
+    searchTracks(text: string, options?: { limit?: number; offset?: number }): Promise<readonly CatalogTrack[]>;
+    audioFeatures(uri: string): Promise<AudioFeatures | null>;
+    /** Spotify's own lyrics, with their timing; null when it has none. */
+    lyrics(uri: string): Promise<Lyrics | null>;
   }
 
   interface ButtonOptions {
