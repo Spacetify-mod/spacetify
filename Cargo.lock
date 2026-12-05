@@ -3934,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "spacetify-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "crossterm",
@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "spacetify-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "getrandom 0.3.4",
@@ -3974,7 +3974,7 @@ dependencies = [
 
 [[package]]
 name = "spacetify-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "semver",
  "serde",
@@ -3991,7 +3991,7 @@ dependencies = [
 
 [[package]]
 name = "spacetify-service"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "embed-resource",
  "spacetify-core",
@@ -4000,7 +4000,7 @@ dependencies = [
 
 [[package]]
 name = "spacetify-setup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "mslnk",

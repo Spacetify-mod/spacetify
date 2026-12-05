@@ -961,6 +961,18 @@
         const list = checkUris(uris);
         await needPlayer("the queue").addToQueue(list.map((uri) => ({ uri })));
       }),
+      // Plays these right after the current track, before the rest of the queue.
+      playNext: run(async (uris) => {
+        const items = checkUris(uris).map((uri) => ({ uri }));
+        const api = needPlayer("the queue");
+        const queue = await api.getQueue();
+        const first = queue && queue.queued && queue.queued[0];
+        if (first && first.uri) {
+          await api.insertIntoQueue(items, { before: { uri: first.uri, uid: first.uid } });
+        } else {
+          await api.addToQueue(items);
+        }
+      }),
       removeFromQueue: run(async (uris) => {
         const wanted = new Set(checkUris(uris));
         const api = needPlayer("the queue");
@@ -1002,6 +1014,31 @@
     return Object.freeze(tracks);
   };
 
+  const needService = (name, what) => {
+    const found = service(name);
+    if (!found) throw unavailable(what);
+    return found;
+  };
+
+  const checkName = (name, what) => {
+    if (typeof name !== "string" || !name.trim()) throw new TypeError(`${what} needs a name`);
+    return name.trim().slice(0, 200);
+  };
+
+  // The playlists of the library, folders opened, in the library's order.
+  const playlistOf = (item) =>
+    Object.freeze({
+      uri: item.uri,
+      name: item.name || "",
+      description: item.description || "",
+      owner: item.owner
+        ? Object.freeze({ uri: item.owner.uri || null, name: item.owner.displayName || item.owner.username || "" })
+        : null,
+      isOwnedBySelf: !!item.isOwnedBySelf,
+      totalLength: Number.isFinite(item.totalLength) ? item.totalLength : 0,
+      image: bestImage(item.images),
+    });
+
   const createLibrary = (state) =>
     Object.freeze({
       tracks: tagged(state, async (uri) => {
@@ -1018,9 +1055,388 @@
           if (!playlists) throw unavailable("the playlist");
           return readPages((offset) => playlists.getContents(uri, { offset, limit: LIBRARY_PAGE }));
         }
-        throw new TypeError("library.tracks reads playlists and Liked Songs");
+        if (uri.startsWith("spotify:album:")) {
+          const album = await catalogAlbum(uri);
+          return album.tracks;
+        }
+        throw new TypeError("library.tracks reads playlists, albums and Liked Songs");
+      }),
+      // For each URI, true if it is in the library (Liked Songs for tracks).
+      contains: tagged(state, async (uris) => {
+        const list = checkUris(uris);
+        const found = await needService("LibraryAPI", "the library").contains(...list);
+        return Object.freeze(list.map((_, index) => !!(found && found[index])));
+      }),
+      save: tagged(state, async (uris) => {
+        await needService("LibraryAPI", "the library").add({ uris: checkUris(uris) });
+      }),
+      unsave: tagged(state, async (uris) => {
+        await needService("LibraryAPI", "the library").remove({ uris: checkUris(uris) });
+      }),
+      playlists: tagged(state, async () => {
+        const root = await needService("RootlistAPI", "the playlists").getContents();
+        const found = [];
+        const walk = (items) => {
+          for (const item of items || []) {
+            if (item && item.type === "folder") walk(item.items);
+            else if (item && item.type === "playlist" && item.uri) found.push(playlistOf(item));
+          }
+        };
+        walk(root && root.items);
+        return Object.freeze(found);
+      }),
+      // Makes a playlist at the top of the library, with these tracks.
+      createPlaylist: tagged(state, async (name, options = {}) => {
+        const title = checkName(name, "createPlaylist");
+        const tracks = options.tracks === undefined ? [] : checkUris(options.tracks);
+        const uri = await needService("RootlistAPI", "the playlists").createPlaylist(title, {
+          before: "start",
+        });
+        if (!uri) throw new Error("Spotify did not make the playlist");
+        if (typeof options.description === "string" && options.description.trim()) {
+          await needService("PlaylistAPI", "the playlist").updateDetails(uri, {
+            description: options.description.trim().slice(0, 300),
+          });
+        }
+        await addInBatches(uri, tracks);
+        return uri;
+      }),
+      addToPlaylist: tagged(state, async (uri, uris) => {
+        if (!isUri(uri) || !uri.startsWith("spotify:playlist:")) {
+          throw new TypeError("addToPlaylist needs a playlist URI");
+        }
+        await addInBatches(uri, checkUris(uris));
       }),
     });
+
+  const PLAYLIST_BATCH = 100;
+  const addInBatches = async (uri, uris) => {
+    const playlists = needService("PlaylistAPI", "the playlist");
+    for (let start = 0; start < uris.length; start += PLAYLIST_BATCH) {
+      await playlists.add(uri, uris.slice(start, start + PLAYLIST_BATCH), { after: "end" });
+    }
+  };
+
+  // ------------------------------------------------- Spotify's own requests
+  //
+  // Spotify's pages ask its servers with "persisted queries": a name and a
+  // fingerprint. They are read from the text of Spotify's code (nothing of it
+  // is run) and sent through Spotify's own loader, signed in like its pages.
+  // A query of a page not opened yet is in a piece of code Spotify loads with
+  // that page: it is loaded the same way, without showing the page.
+
+  const QUERY = /\("([A-Za-z0-9]+)","(query|mutation)","([0-9a-f]{64})"/g;
+  const queries = { known: new Map(), read: new Set(), require: undefined, chunks: new Set() };
+
+  const moduleRequire = () => {
+    if (queries.require !== undefined) return queries.require;
+    queries.require = null;
+    const key = Object.keys(window).find(
+      (name) => /^(rspack|webpack)Chunk/.test(name) && window[name] && typeof window[name].push === "function",
+    );
+    if (key) {
+      try {
+        window[key].push([[Symbol("spacetify")], {}, (require) => {
+          queries.require = require;
+        }]);
+      } catch (error) {
+        write("warn", null, ["Spotify's code could not be read:", error]);
+      }
+    }
+    return queries.require;
+  };
+
+  const readQueries = (require) => {
+    for (const id of Object.keys(require.m || {})) {
+      if (queries.read.has(id)) continue;
+      queries.read.add(id);
+      let text;
+      try {
+        text = String(require.m[id]);
+      } catch {
+        continue;
+      }
+      for (const match of text.matchAll(QUERY)) {
+        if (!queries.known.has(match[1])) {
+          queries.known.set(match[1], Object.freeze({ name: match[1], operation: match[2], sha256Hash: match[3], value: null }));
+        }
+      }
+    }
+  };
+
+  const findQuery = async (name, page) => {
+    if (queries.known.has(name)) return queries.known.get(name);
+    const require = moduleRequire();
+    if (!require) throw unavailable(`Spotify's ${name} request`);
+    readQueries(require);
+    if (!queries.known.has(name) && page && typeof require.u === "function" && typeof require.e === "function") {
+      for (const match of String(require.u).matchAll(/(\d+):"([^"]+)"/g)) {
+        if (page.test(match[2]) && !queries.chunks.has(match[1])) {
+          queries.chunks.add(match[1]);
+          try {
+            await require.e(Number(match[1]));
+          } catch {
+            // Another piece may have it.
+          }
+        }
+      }
+      readQueries(require);
+    }
+    if (!queries.known.has(name)) throw unavailable(`Spotify's ${name} request`);
+    return queries.known.get(name);
+  };
+
+  const query = async (name, variables, page) => {
+    const platform = findPlatform();
+    const loader = platform && typeof platform.getGraphQLLoader === "function" ? platform.getGraphQLLoader() : null;
+    if (typeof loader !== "function") throw unavailable("Spotify's data");
+    const result = await loader(await findQuery(name, page), variables);
+    if (!result || !result.data) {
+      const reason = result && result.errors && result.errors[0] && result.errors[0].message;
+      throw new Error(`Spotify's ${name} request failed${reason ? `: ${reason}` : ""}`);
+    }
+    return result.data;
+  };
+
+  // Spotify's own servers, signed in by the runtime: the login never reaches
+  // extensions.
+  const SPCLIENT = "https://spclient.wg.spotify.com/";
+  const spclient = async (path) => {
+    const provider = needService("TokenProvider", "Spotify's data");
+    const token = await provider.getToken();
+    const response = await fetch(SPCLIENT + path, {
+      headers: { Authorization: `Bearer ${token && token.accessToken}`, "app-platform": "WebPlayer" },
+    });
+    if (response.status === 404 || response.status === 204) return null;
+    if (!response.ok) throw new Error(`Spotify answered ${response.status}`);
+    return response.json();
+  };
+
+  const largest = (cover) => {
+    const sources = (cover && cover.sources) || [];
+    let best = null;
+    for (const source of sources) if (source && source.url && (!best || (source.width || 0) > (best.width || 0))) best = source;
+    return best ? best.url : null;
+  };
+
+  const dateOf = (date) => {
+    if (!date || !date.isoString) return null;
+    const precision = String(date.precision || "DAY").toLowerCase();
+    const iso = date.isoString.slice(0, precision === "year" ? 4 : precision === "month" ? 7 : 10);
+    return Object.freeze({ iso, precision, year: Number(date.isoString.slice(0, 4)) });
+  };
+
+  const artistsOf = (...lists) =>
+    Object.freeze(
+      lists
+        .flatMap((list) => (list && list.items) || [])
+        .filter((artist) => artist && artist.uri)
+        .map((artist) => Object.freeze({ uri: artist.uri, name: (artist.profile && artist.profile.name) || "" })),
+    );
+
+  const count = (value) => (value === null || value === undefined || value === "" ? null : Number(value));
+
+  // A track as Spotify's pages describe it.
+  const graphTrack = (data, album) => {
+    if (!data || !data.uri) return null;
+    const ownAlbum = data.albumOfTrack || album || null;
+    return Object.freeze({
+      uri: data.uri,
+      name: data.name || "",
+      type: "track",
+      duration: (data.duration && data.duration.totalMilliseconds) || 0,
+      artists: data.artists ? artistsOf(data.artists) : artistsOf(data.firstArtist, data.otherArtists),
+      album: ownAlbum ? Object.freeze({ uri: ownAlbum.uri, name: ownAlbum.name || "" }) : null,
+      image: largest(ownAlbum && ownAlbum.coverArt),
+      isLocal: false,
+      isExplicit: !!(data.contentRating && data.contentRating.label === "EXPLICIT"),
+      playcount: count(data.playcount),
+      trackNumber: count(data.trackNumber),
+      discNumber: count(data.discNumber),
+    });
+  };
+
+  const checkKind = (uri, kind, what) => {
+    if (!isUri(uri) || uri.split(":")[1] !== kind) throw new TypeError(`${what} needs a "spotify:${kind}:…" URI`);
+  };
+
+  const ALBUM_PAGE = 300;
+  const catalogAlbum = async (uri) => {
+    checkKind(uri, "album", "catalog.album");
+    const first = await query("getAlbum", { uri, locale: "", offset: 0, limit: ALBUM_PAGE });
+    const album = first.albumUnion;
+    if (!album || !album.uri) throw new Error(`${uri} was not found`);
+    const items = [...((album.tracksV2 && album.tracksV2.items) || [])];
+    const total = (album.tracksV2 && album.tracksV2.totalCount) || items.length;
+    while (items.length < total) {
+      const next = await query("queryAlbumTracks", { uri, offset: items.length, limit: ALBUM_PAGE });
+      const page = (next.albumUnion && next.albumUnion.tracksV2 && next.albumUnion.tracksV2.items) || [];
+      if (!page.length) break;
+      items.push(...page);
+    }
+    return Object.freeze({
+      uri: album.uri,
+      name: album.name || "",
+      type: String(album.type || "album").toLowerCase(),
+      date: dateOf(album.date),
+      label: album.label || "",
+      copyright: Object.freeze(((album.copyright && album.copyright.items) || []).map((item) => item.text).filter(Boolean)),
+      artists: artistsOf(album.artists),
+      image: largest(album.coverArt),
+      tracks: Object.freeze(items.map((item) => graphTrack(item.track, album)).filter(Boolean)),
+    });
+  };
+
+  const lyricsOf = (data) => {
+    const lyrics = data && data.lyrics;
+    if (!lyrics || !Array.isArray(lyrics.lines)) return null;
+    const sync = { LINE_SYNCED: "line", SYLLABLE_SYNCED: "syllable" }[lyrics.syncType] || "none";
+    return Object.freeze({
+      sync,
+      provider: lyrics.providerDisplayName || lyrics.provider || "",
+      language: lyrics.language || "",
+      lines: Object.freeze(
+        lyrics.lines.map((line) =>
+          Object.freeze({
+            start: Number(line.startTimeMs) || 0,
+            end: Number(line.endTimeMs) || 0,
+            text: line.words || "",
+            syllables: Object.freeze(
+              (line.syllables || []).map((syllable) =>
+                Object.freeze({
+                  start: Number(syllable.startTimeMs) || 0,
+                  end: Number(syllable.endTimeMs) || 0,
+                  text: syllable.charsCount ? (line.words || "").substr(syllable.charsStartIndex || 0, syllable.charsCount) : "",
+                }),
+              ),
+            ),
+          }),
+        ),
+      ),
+    });
+  };
+
+  const FEATURES = [
+    "danceability", "energy", "key", "loudness", "mode", "speechiness", "acousticness",
+    "instrumentalness", "liveness", "valence", "tempo", "time_signature",
+  ];
+
+  const createCatalog = (state) => {
+    const run = (fn) => tagged(state, fn);
+    return Object.freeze({
+      track: run(async (uri) => {
+        checkKind(uri, "track", "catalog.track");
+        const data = await query("getTrack", { uri });
+        const track = graphTrack(data.trackUnion);
+        if (!track) throw new Error(`${uri} was not found`);
+        const album = data.trackUnion.albumOfTrack;
+        return Object.freeze({ ...track, date: dateOf(album && album.date) });
+      }),
+      album: run(catalogAlbum),
+      artist: run(async (uri) => {
+        checkKind(uri, "artist", "catalog.artist");
+        const data = await query("queryArtistOverview", { uri, locale: "", includePrerelease: false });
+        const artist = data.artistUnion;
+        if (!artist || !artist.uri) throw new Error(`${uri} was not found`);
+        const visuals = artist.visuals || {};
+        const stats = artist.stats || {};
+        return Object.freeze({
+          uri: artist.uri,
+          name: (artist.profile && artist.profile.name) || "",
+          biography: (artist.profile && artist.profile.biography && artist.profile.biography.text) || "",
+          image: largest(visuals.avatarImage),
+          header: largest(artist.headerImage && artist.headerImage.data) || largest(visuals.headerImage),
+          gallery: Object.freeze(((visuals.gallery && visuals.gallery.items) || []).map(largest).filter(Boolean)),
+          followers: count(stats.followers),
+          monthlyListeners: count(stats.monthlyListeners),
+          topTracks: Object.freeze(
+            ((artist.discography && artist.discography.topTracks && artist.discography.topTracks.items) || [])
+              .map((item) => graphTrack(item.track))
+              .filter(Boolean),
+          ),
+        });
+      }),
+      // Tracks found by Spotify's search, best first.
+      searchTracks: run(async (text, options = {}) => {
+        if (typeof text !== "string" || !text.trim()) throw new TypeError("searchTracks needs some text");
+        const limit = Math.max(1, Math.min(50, Math.round(Number(options.limit) || 20)));
+        const offset = Math.max(0, Math.round(Number(options.offset) || 0));
+        const data = await query(
+          "searchTracks",
+          {
+            searchTerm: text.trim().slice(0, 200),
+            offset,
+            limit,
+            numberOfTopResults: limit,
+            includeAudiobooks: false,
+            includePreReleases: false,
+            includeLocalConcertsField: false,
+            includeArtistHasConcertsField: false,
+          },
+          /search/,
+        );
+        const items = (data.searchV2 && data.searchV2.tracksV2 && data.searchV2.tracksV2.items) || [];
+        return Object.freeze(items.map((item) => graphTrack(item && item.item && item.item.data)).filter(Boolean));
+      }),
+      // Tempo, energy, mood… of a track, as Spotify measured them.
+      audioFeatures: run(async (uri) => {
+        checkKind(uri, "track", "catalog.audioFeatures");
+        const data = await spclient(`audio-attributes/v1/audio-features/${uri.split(":")[2]}`);
+        if (!data) return null;
+        const features = {};
+        for (const name of FEATURES) {
+          if (typeof data[name] === "number") features[name === "time_signature" ? "timeSignature" : name] = data[name];
+        }
+        return Object.freeze(features);
+      }),
+      // Spotify's own lyrics, with their timing; null when it has none.
+      lyrics: run(async (uri) => {
+        checkKind(uri, "track", "catalog.lyrics");
+        const data = await spclient(
+          `color-lyrics/v2/track/${uri.split(":")[2]}?format=json&vocalRemoval=false&market=from_token`,
+        );
+        return lyricsOf(data);
+      }),
+      // The songs Spotify suggests for a playlist (its "Enhance" songs).
+      recommendedTracks: run(async (uri, options = {}) => {
+        checkKind(uri, "playlist", "catalog.recommendedTracks");
+        const limit = Math.max(1, Math.min(100, Math.round(Number(options.limit) || 20)));
+        const skip = options.skip === undefined ? [] : checkUris(options.skip);
+        const items = await needService("PlaylistAPI", "the playlist").getRecommendedTracks(
+          uri,
+          skip.map((track) => track.split(":")[2]),
+          limit,
+        );
+        return Object.freeze(
+          (items || [])
+            .filter((item) => item && item.uri)
+            .map((item) =>
+              Object.freeze({
+                uri: item.uri,
+                name: item.name || "",
+                type: "track",
+                duration: item.duration || 0,
+                artists: Object.freeze(
+                  (item.artists || []).map((artist) => Object.freeze({ uri: artist.uri, name: artist.name || "" })),
+                ),
+                album: item.album ? Object.freeze({ uri: item.album.uri, name: item.album.name || "" }) : null,
+                image: (item.album && (item.album.largeImageUrl || item.album.imageUrl)) || null,
+                isLocal: false,
+                isExplicit: !!item.explicit,
+                popularity: Number.isFinite(item.popularity) ? item.popularity : null,
+              }),
+            ),
+        );
+      }),
+      // A playlist's name, owner, description and cover.
+      playlist: run(async (uri) => {
+        checkKind(uri, "playlist", "catalog.playlist");
+        const data = await needService("PlaylistAPI", "the playlist").getMetadata(uri);
+        if (!data || !data.uri) throw new Error(`${uri} was not found`);
+        return playlistOf(data);
+      }),
+    });
+  };
 
   // ------------------------------------------------------------ navigation
 
@@ -1052,6 +1468,14 @@
 .spacetify-button svg{display:block;width:16px;height:16px;fill:currentColor}
 .spacetify-button .spacetify-letter{font-size:13px;font-weight:700;line-height:1}
 .spacetify-topbar-button{background:var(--background-elevated-base,#1f1f1f);margin:0 4px}
+.spacetify-playbar-button.spacetify-overflowed{display:none}
+.spacetify-more-list{position:fixed;z-index:2147483000;min-width:220px;max-height:60vh;overflow:auto;padding:4px;border-radius:6px;
+  background:var(--background-elevated-base,#282828);box-shadow:0 16px 24px rgba(0,0,0,.5);-webkit-app-region:no-drag}
+.spacetify-more-list button{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:3px;
+  background:transparent;color:var(--text-base,#fff);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.spacetify-more-list button:hover,.spacetify-more-list button:focus-visible{background:var(--background-tinted-highlight,rgba(255,255,255,.1));outline:none}
+.spacetify-more-list button[aria-pressed="true"]{color:var(--text-bright-accent,#1ed760)}
+.spacetify-more-list svg{width:16px;height:16px;flex-shrink:0;fill:currentColor}
 .spacetify-topbar-button svg{width:18px;height:18px}
 [data-spacetify-menu-item]{cursor:pointer}
 [data-spacetify-menu-item]:hover,[data-spacetify-menu-item]:focus-visible{background-color:var(--background-tinted-highlight,rgba(255,255,255,.1));outline:none}
@@ -1114,21 +1538,143 @@
     }
   });
 
-  // In the player bar, just before the lyrics button.
+  // In the player bar, just before the lyrics button. When they would run
+  // into the play controls, the last ones go into a "more" button (⋯) that
+  // lists them, so nothing is ever drawn over anything else.
+  const PLAY_CONTROLS = '[data-testid="now-playing-bar"] [data-testid="player-controls"]';
+  const OWN_TEXT = {
+    more: () => (String(document.documentElement.lang || "").toLowerCase().startsWith("fr") ? "Autres boutons" : "More buttons"),
+  };
+  const MORE_ICON =
+    '<svg viewBox="0 0 16 16"><path d="M3 6.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm5 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm5 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg>';
+  let moreButton = null;
+  let moreList = null;
+  let overflowed = 0;
+  let fittedFor = "";
+
+  const closeMoreList = () => {
+    if (!moreList) return;
+    moreList.remove();
+    moreList = null;
+    document.removeEventListener("mousedown", onOutside, true);
+    document.removeEventListener("keydown", onMoreKey, true);
+    if (moreButton) moreButton.setAttribute("aria-expanded", "false");
+  };
+  function onOutside(event) {
+    if (moreList && !moreList.contains(event.target) && !moreButton.contains(event.target)) closeMoreList();
+  }
+  function onMoreKey(event) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      closeMoreList();
+      moreButton.focus();
+    }
+  }
+
+  const openMoreList = () => {
+    if (moreList) {
+      closeMoreList();
+      return;
+    }
+    moreList = document.createElement("div");
+    moreList.className = "spacetify-more-list";
+    moreList.setAttribute("role", "menu");
+    for (const button of playbarButtons.filter((item) => item.classList.contains("spacetify-overflowed"))) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.setAttribute("role", "menuitem");
+      const pressed = button.getAttribute("aria-pressed");
+      if (pressed) row.setAttribute("aria-pressed", pressed);
+      const icon = button.querySelector("svg, .spacetify-letter");
+      if (icon) row.append(icon.cloneNode(true));
+      row.append(document.createTextNode(button.getAttribute("aria-label") || ""));
+      row.addEventListener("click", () => {
+        closeMoreList();
+        button.click();
+      });
+      moreList.append(row);
+    }
+    document.body.append(moreList);
+    const place = moreButton.getBoundingClientRect();
+    const box = moreList.getBoundingClientRect();
+    moreList.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, place.right - box.width))}px`;
+    moreList.style.top = `${Math.max(8, place.top - box.height - 8)}px`;
+    moreButton.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", onOutside, true);
+    document.addEventListener("keydown", onMoreKey, true);
+    const first = moreList.querySelector("button");
+    if (first) first.focus();
+  };
+
+  const showOverflow = (count) => {
+    overflowed = count;
+    playbarButtons.forEach((button, index) => {
+      button.classList.toggle("spacetify-overflowed", index >= playbarButtons.length - count);
+    });
+    if (!count) {
+      if (moreButton) moreButton.remove();
+      closeMoreList();
+      return;
+    }
+    if (!moreButton) {
+      moreButton = document.createElement("button");
+      moreButton.type = "button";
+      moreButton.className = "spacetify-button spacetify-playbar-button spacetify-more-button";
+      moreButton.innerHTML = MORE_ICON;
+      moreButton.setAttribute("aria-haspopup", "menu");
+      moreButton.setAttribute("aria-expanded", "false");
+      moreButton.addEventListener("click", openMoreList);
+    }
+    const label = OWN_TEXT.more();
+    moreButton.title = label;
+    moreButton.setAttribute("aria-label", label);
+    const last = playbarButtons[playbarButtons.length - 1];
+    if (last && moreButton.previousSibling !== last) last.after(moreButton);
+  };
+
+  // As many buttons as fit to the right of the play controls.
+  const fitPlaybar = () => {
+    const controls = document.querySelector(PLAY_CONTROLS);
+    if (!controls) return;
+    const limit = () => controls.getBoundingClientRect().right + 12;
+    const leftmost = () => {
+      const shown = playbarButtons.find((button) => !button.classList.contains("spacetify-overflowed"));
+      return (shown || moreButton).getBoundingClientRect().left;
+    };
+    showOverflow(0);
+    let count = 0;
+    while (count < playbarButtons.length && leftmost() < limit()) {
+      count += 1;
+      showOverflow(count);
+    }
+  };
+
   placers.add(() => {
-    if (!playbarButtons.length) return;
+    if (!playbarButtons.length) {
+      if (overflowed || moreButton) showOverflow(0);
+      fittedFor = "";
+      return;
+    }
     let anchor = null;
     for (const selector of PLAYBAR_ANCHORS) {
       anchor = document.querySelector(selector);
       if (anchor) break;
     }
     if (!anchor || !anchor.parentElement) return;
-    let next = anchor;
+    let next = moreButton && moreButton.isConnected && overflowed ? moreButton : anchor;
+    if (next === moreButton && moreButton.nextSibling !== anchor) anchor.before(moreButton);
     for (const button of [...playbarButtons].reverse()) {
       if (button.nextSibling !== next) next.before(button);
       next = button;
     }
+    const bar = anchor.closest('[data-testid="now-playing-bar"]');
+    const key = `${window.innerWidth}|${bar ? Math.round(bar.getBoundingClientRect().width) : 0}|${playbarButtons.length}|${[...anchor.parentElement.children].filter((child) => !child.classList.contains("spacetify-button")).length}`;
+    if (key !== fittedFor) {
+      fittedFor = key;
+      fitPlaybar();
+    }
   });
+  window.addEventListener("resize", () => queueScan());
 
   const createButton = (state, kind, list, options) => {
     checkOptions(options);
@@ -1630,6 +2176,37 @@
       player: createPlayer(state),
 
       library: createLibrary(state),
+
+      catalog: createCatalog(state),
+
+      window: Object.freeze({
+        // Shows or hides the minimize, maximize and close buttons of the window.
+        setControlsVisible: tagged(state, async (visible) => {
+          if (typeof visible !== "boolean") throw new TypeError("setControlsVisible needs true or false");
+          await needService("NativeAPI", "the window buttons").setWindowButtonsVisibility(visible);
+        }),
+      }),
+
+      // Opens a web page in the computer's browser.
+      openUrl(url) {
+        let address;
+        try {
+          address = new URL(String(url));
+        } catch {
+          throw new TypeError("openUrl needs a web address");
+        }
+        if (address.protocol !== "https:" && address.protocol !== "http:") {
+          throw new TypeError("openUrl opens http and https addresses only");
+        }
+        const link = document.createElement("a");
+        link.href = address.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.style.display = "none";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      },
 
       navigate(target) {
         navigate(target);
