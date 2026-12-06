@@ -164,11 +164,11 @@ declare namespace Spacetify {
      * order. Tracks that cannot play here are left out. Rejects for other URIs.
      */
     tracks(uri: string): Promise<readonly Track[]>;
-    /** For each URI, true if it is in the library (Liked Songs for tracks). */
+    /** For each URI, true if it is in the library (Liked Songs for tracks, the list of playlists for playlists). */
     contains(uris: string | string[]): Promise<readonly boolean[]>;
-    /** Adds to the library (likes tracks). */
+    /** Adds to the library (likes tracks, follows playlists). */
     save(uris: string | string[]): Promise<void>;
-    /** Takes out of the library (unlikes tracks). */
+    /** Takes out of the library (unlikes tracks, unfollows playlists). */
     unsave(uris: string | string[]): Promise<void>;
     /** The library's playlists, folders opened. */
     playlists(): Promise<readonly Playlist[]>;
@@ -176,6 +176,8 @@ declare namespace Spacetify {
     createPlaylist(name: string, options?: { tracks?: string[]; description?: string }): Promise<string>;
     /** Adds tracks at the end of a playlist. */
     addToPlaylist(playlistUri: string, uris: string | string[]): Promise<void>;
+    /** Moves every copy of these tracks to the top or the bottom of a playlist, keeping their order. Resolves with how many moved. */
+    moveInPlaylist(playlistUri: string, uris: string | string[], where: "top" | "bottom"): Promise<number>;
   }
 
   interface Playlist {
@@ -262,6 +264,18 @@ declare namespace Spacetify {
     }[];
   }
 
+  /** One result of `catalog.search`. */
+  interface SearchItem {
+    readonly uri: string;
+    readonly type: "track" | "artist" | "album" | "playlist";
+    readonly name: string;
+    /** For tracks and albums. */
+    readonly artists: readonly { readonly uri: string | null; readonly name: string }[];
+    /** For playlists. */
+    readonly owner: string | null;
+    readonly image: string | null;
+  }
+
   interface Catalog {
     track(uri: string): Promise<CatalogTrack & { readonly date: ReleaseDate | null }>;
     album(uri: string): Promise<Album>;
@@ -274,6 +288,16 @@ declare namespace Spacetify {
     ): Promise<readonly (Track & { readonly popularity: number | null })[]>;
     /** Tracks found by Spotify's search, best first (limit: 50 at most). */
     searchTracks(text: string, options?: { limit?: number; offset?: number }): Promise<readonly CatalogTrack[]>;
+    /** Tracks, artists, albums and playlists, as in Spotify's search box (limit: per kind, 10 at most). */
+    search(
+      text: string,
+      options?: { limit?: number },
+    ): Promise<{
+      readonly tracks: readonly SearchItem[];
+      readonly artists: readonly SearchItem[];
+      readonly albums: readonly SearchItem[];
+      readonly playlists: readonly SearchItem[];
+    }>;
     audioFeatures(uri: string): Promise<AudioFeatures | null>;
     /** Spotify's own lyrics, with their timing; null when it has none. */
     lyrics(uri: string): Promise<Lyrics | null>;
