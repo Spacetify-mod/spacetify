@@ -243,11 +243,12 @@ then read `player.queue()`.
 | Member                                  | What it does                                                   |
 | --------------------------------------- | -------------------------------------------------------------- |
 | `tracks(uri)`                           | Every track of a playlist, an album or Liked Songs             |
-| `contains(uris)`                        | For each URI, `true` if it is in the library (Liked Songs for tracks) |
-| `save(uris)`, `unsave(uris)`            | Adds to or takes out of the library (likes or unlikes tracks)  |
+| `contains(uris)`                        | For each URI, `true` if it is in the library (Liked Songs for tracks, the list of playlists for playlists) |
+| `save(uris)`, `unsave(uris)`            | Adds to or takes out of the library (likes or unlikes tracks, follows or unfollows playlists) |
 | `playlists()`                           | The library's playlists, folders opened: `{ uri, name, description, owner, isOwnedBySelf, totalLength, image }` |
 | `createPlaylist(name, options?)`        | Makes a playlist at the top of the library and returns its URI; `options.tracks` fills it, `options.description` describes it |
 | `addToPlaylist(playlistUri, uris)`      | Adds tracks at the end of a playlist                           |
+| `moveInPlaylist(playlistUri, uris, where)` | Moves every copy of these tracks to the `"top"` or the `"bottom"` of a playlist, keeping their order; returns how many moved |
 
 Everything here acts on the listener's own account, as if they had clicked
 it: an extension that makes or changes playlists should say so, and only do
@@ -272,6 +273,7 @@ const found = await spacetify.catalog.searchTracks("bohemian rhapsody", { limit:
 | `playlist(uri)`                 | `{ uri, name, description, owner, isOwnedBySelf, totalLength, image }` |
 | `recommendedTracks(playlistUri, options?)` | The songs Spotify suggests for a playlist (its *Enhance* songs), each with its `popularity` (`options.limit`, 100 at most, and `options.skip`, URIs to leave out) |
 | `searchTracks(text, options?)`  | Tracks found by Spotify's search, best first (`options.limit`, 50 at most, and `options.offset`) |
+| `search(text, options?)`        | `{ tracks, artists, albums, playlists }`, as in Spotify's search box: each item has `uri`, `type`, `name`, `artists`, `owner` and `image` (`options.limit` per kind, 10 at most) |
 | `audioFeatures(uri)`            | `{ tempo, energy, danceability, valence, acousticness, instrumentalness, liveness, speechiness, loudness, key, mode, timeSignature }`, or `null` |
 | `lyrics(uri)`                   | Spotify's lyrics: `{ sync, provider, language, lines }`, or `null`. `sync` is `"line"`, `"syllable"` or `"none"`; each line has `start`, `end`, `text` and `syllables` |
 
@@ -391,6 +393,8 @@ they do has an equivalent:
 | `Spicetify.addToQueue`, `Platform.PlayerAPI`      | `player.addToQueue`, `player.queue()`         |
 | `Platform.PlaylistAPI.getContents`, `LibraryAPI.getTracks` | `library.tracks(uri)`                |
 | `Platform.RootlistAPI`, `PlaylistAPI.add`, `LibraryAPI.contains` | `library.playlists`, `createPlaylist`, `addToPlaylist`, `contains` |
+| `PlaylistAPI.move`                                | `library.moveInPlaylist`                      |
+| `GraphQL.Request(searchModalResults…)`            | `catalog.search`                              |
 | `Spicetify.GraphQL.Request(getAlbum…)`, `CosmosAsync` | `spacetify.catalog`                    |
 | `PlayerAPI.insertIntoQueue`                       | `player.playNext`                             |
 | `Spicetify.Platform.History.push`, `listen`       | `spacetify.navigate`, `spacetify.onNavigate`  |

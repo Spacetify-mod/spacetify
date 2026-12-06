@@ -1039,6 +1039,11 @@
       image: bestImage(item.images),
     });
 
+  const splitPlaylists = (list) => [
+    list.filter((uri) => uri.startsWith("spotify:playlist:")),
+    list.filter((uri) => !uri.startsWith("spotify:playlist:")),
+  ];
+
   const createLibrary = (state) =>
     Object.freeze({
       tracks: tagged(state, async (uri) => {
@@ -1062,16 +1067,33 @@
         throw new TypeError("library.tracks reads playlists, albums and Liked Songs");
       }),
       // For each URI, true if it is in the library (Liked Songs for tracks).
+      // Playlists live in the library's list of playlists, the rest (tracks,
+      // albums, artists…) in the library itself.
       contains: tagged(state, async (uris) => {
         const list = checkUris(uris);
-        const found = await needService("LibraryAPI", "the library").contains(...list);
-        return Object.freeze(list.map((_, index) => !!(found && found[index])));
+        const [playlists, others] = splitPlaylists(list);
+        const answers = new Map();
+        if (playlists.length) {
+          const found = await needService("RootlistAPI", "the playlists").contains(playlists);
+          playlists.forEach((uri, index) => answers.set(uri, !!(found && found[index])));
+        }
+        if (others.length) {
+          const found = await needService("LibraryAPI", "the library").contains(...others);
+          others.forEach((uri, index) => answers.set(uri, !!(found && found[index])));
+        }
+        return Object.freeze(list.map((uri) => answers.get(uri)));
       }),
       save: tagged(state, async (uris) => {
-        await needService("LibraryAPI", "the library").add({ uris: checkUris(uris) });
+        const [playlists, others] = splitPlaylists(checkUris(uris));
+        if (playlists.length) await needService("RootlistAPI", "the playlists").add(playlists, { before: "start" });
+        if (others.length) await needService("LibraryAPI", "the library").add({ uris: others });
       }),
       unsave: tagged(state, async (uris) => {
-        await needService("LibraryAPI", "the library").remove({ uris: checkUris(uris) });
+        const [playlists, others] = splitPlaylists(checkUris(uris));
+        if (playlists.length) {
+          await needService("RootlistAPI", "the playlists").remove(playlists.map((uri) => ({ uri })));
+        }
+        if (others.length) await needService("LibraryAPI", "the library").remove({ uris: others });
       }),
       playlists: tagged(state, async () => {
         const root = await needService("RootlistAPI", "the playlists").getContents();
@@ -1106,6 +1128,30 @@
           throw new TypeError("addToPlaylist needs a playlist URI");
         }
         await addInBatches(uri, checkUris(uris));
+      }),
+      // Moves every copy of these tracks to the top or the bottom of a
+      // playlist, keeping their order.
+      moveInPlaylist: tagged(state, async (uri, uris, where) => {
+        if (!isUri(uri) || !uri.startsWith("spotify:playlist:")) {
+          throw new TypeError("moveInPlaylist needs a playlist URI");
+        }
+        if (where !== "top" && where !== "bottom") throw new TypeError('moveInPlaylist needs "top" or "bottom"');
+        const wanted = new Set(checkUris(uris));
+        const playlists = needService("PlaylistAPI", "the playlist");
+        const rows = [];
+        for (let offset = 0; offset < LIBRARY_MAX; offset += LIBRARY_PAGE) {
+          const page = await playlists.getContents(uri, { offset, limit: LIBRARY_PAGE });
+          const items = (page && page.items) || [];
+          rows.push(...items);
+          const total = page && Number.isFinite(page.totalLength) ? page.totalLength : 0;
+          if (!items.length || offset + items.length >= total) break;
+        }
+        const moving = rows.filter((row) => row && row.uid && wanted.has(row.uri));
+        const staying = rows.filter((row) => row && row.uid && !wanted.has(row.uri));
+        if (!moving.length || !staying.length) return moving.length;
+        const edge = where === "top" ? { before: { uid: staying[0].uid } } : { after: { uid: staying[staying.length - 1].uid } };
+        await playlists.move(uri, moving.map((row) => ({ uri: row.uri, uid: row.uid })), edge);
+        return moving.length;
       }),
     });
 
@@ -1377,6 +1423,53 @@
         );
         const items = (data.searchV2 && data.searchV2.tracksV2 && data.searchV2.tracksV2.items) || [];
         return Object.freeze(items.map((item) => graphTrack(item && item.item && item.item.data)).filter(Boolean));
+      }),
+      // Spotify's search over tracks, artists, albums and playlists, best
+      // first in each, as in its search box.
+      search: run(async (text, options = {}) => {
+        if (typeof text !== "string" || !text.trim()) throw new TypeError("search needs some text");
+        const limit = Math.max(1, Math.min(10, Math.round(Number(options.limit) || 5)));
+        const data = await query(
+          "searchModalResults",
+          { limit: 10, numberOfTopResults: Math.min(50, limit * 6), offset: 0, searchTerm: text.trim().slice(0, 200), includeAuthors: false },
+          /search/,
+        );
+        const items = (data.searchV2 && data.searchV2.topResultsV2 && data.searchV2.topResultsV2.itemsV2) || [];
+        const found = { tracks: [], artists: [], albums: [], playlists: [] };
+        const names = (list) =>
+          Object.freeze(
+            ((list && list.items) || [])
+              .map((artist) => Object.freeze({ uri: artist.uri || null, name: (artist.profile && artist.profile.name) || "" }))
+              .filter((artist) => artist.name),
+          );
+        for (const entry of items) {
+          const data = entry && entry.item && entry.item.data;
+          if (!data || !data.uri) continue;
+          const kind = { Track: "tracks", Artist: "artists", Album: "albums", Playlist: "playlists" }[data.__typename];
+          if (!kind || found[kind].length >= limit) continue;
+          const owner = data.ownerV2 && data.ownerV2.data && data.ownerV2.data.name;
+          const playlistImage = data.images && data.images.items && data.images.items[0];
+          found[kind].push(
+            Object.freeze({
+              uri: data.uri,
+              type: kind.slice(0, -1),
+              name: data.name || (data.profile && data.profile.name) || "",
+              artists: names(data.artists),
+              owner: owner || null,
+              image:
+                largest(data.albumOfTrack && data.albumOfTrack.coverArt) ||
+                largest(data.coverArt) ||
+                largest(data.visuals && data.visuals.avatarImage) ||
+                largest(playlistImage),
+            }),
+          );
+        }
+        return Object.freeze({
+          tracks: Object.freeze(found.tracks),
+          artists: Object.freeze(found.artists),
+          albums: Object.freeze(found.albums),
+          playlists: Object.freeze(found.playlists),
+        });
       }),
       // Tempo, energy, mood… of a track, as Spotify measured them.
       audioFeatures: run(async (uri) => {
