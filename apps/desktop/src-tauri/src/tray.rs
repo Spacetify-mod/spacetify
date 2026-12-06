@@ -71,6 +71,14 @@ pub fn refresh(app: &AppHandle, lang: Lang) {
     }
 }
 
+/// Hides the window, as its close button does: the app stays in the
+/// notification area.
+pub fn hide_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();

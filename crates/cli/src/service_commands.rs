@@ -48,6 +48,7 @@ pub fn enable(ctx: &Context) -> Result<()> {
     let exe = service::executable()?;
     autostart::enable(&exe, &service_args(ctx))?;
     service::start(&ctx.service, &exe, &service_args(ctx))?;
+    service::set_stopped_by_user(&ctx.service, false)?;
     ui::success(tr!(
         lang,
         "Automatic repair is on. The service runs now and will start with the computer.",
@@ -73,6 +74,7 @@ pub fn enable(ctx: &Context) -> Result<()> {
 pub fn disable(ctx: &Context) -> Result<()> {
     let lang = ctx.lang;
     service::stop(&ctx.service)?;
+    service::set_stopped_by_user(&ctx.service, true)?;
     autostart::disable()?;
     ui::success(tr!(
         lang,
@@ -85,7 +87,9 @@ pub fn disable(ctx: &Context) -> Result<()> {
 fn start(ctx: &Context) -> Result<()> {
     let lang = ctx.lang;
     let exe = service::executable()?;
-    match service::start(&ctx.service, &exe, &service_args(ctx))? {
+    let outcome = service::start(&ctx.service, &exe, &service_args(ctx))?;
+    service::set_stopped_by_user(&ctx.service, false)?;
+    match outcome {
         StartOutcome::Started => ui::success(tr!(lang, "Service started.", "Service lancé.")),
         StartOutcome::AlreadyRunning => ui::success(tr!(
             lang,
@@ -98,7 +102,10 @@ fn start(ctx: &Context) -> Result<()> {
 
 fn stop(ctx: &Context) -> Result<()> {
     let lang = ctx.lang;
-    if service::stop(&ctx.service)? {
+    let was_running = service::stop(&ctx.service)?;
+    // Stays stopped: the app no longer starts it when it opens.
+    service::set_stopped_by_user(&ctx.service, true)?;
+    if was_running {
         ui::success(tr!(lang, "Service stopped.", "Service arrêté."));
     } else {
         ui::success(tr!(
