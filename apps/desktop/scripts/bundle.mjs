@@ -11,8 +11,13 @@
 //    `<target>/release/bundle/setup/spacetify_<version>_x64-setup.exe`.
 //
 // `<target>` is `target`, or `CARGO_TARGET_DIR` when it is set.
+//
+// For signed releases the CI runs it in two halves, so the programs are
+// signed before they go inside the installer: `npm run bundle -- payload`
+// (steps 1 to 3), then the programs in `setup-payload` are signed, then
+// `npm run bundle -- installer` (step 4, with the files already there).
 import { execSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,28 +46,42 @@ function cargo(args, env = {}) {
   run("cargo", args, { cwd: root, env: { ...process.env, ...env } });
 }
 
-// 1. The programs.
-cargo(["build", "--release", "--locked", "-p", "spacetify-cli", "-p", "spacetify-service"]);
-run("npx", ["tauri", "build", "--no-bundle"], { cwd: desktop });
-
-// 2. The installer's window, and the uninstaller.
-run("npm", ["run", "build:setup"], { cwd: desktop });
-cargo(["build", "--release", "--locked", "-p", "spacetify-setup"], {
-  SPACETIFY_SETUP_PAYLOAD: "",
-});
-
-// 3. The files to install.
-const payload = join(targetDir, "setup-payload");
-rmSync(payload, { recursive: true, force: true });
-mkdirSync(payload, { recursive: true });
-for (const name of ["spacetify-app.exe", "spacetify.exe", "spacetify-service.exe"]) {
-  copyFileSync(join(release, name), join(payload, name));
+const stage = process.argv[2] ?? "all";
+if (!["all", "payload", "installer"].includes(stage)) {
+  console.error(`Unknown stage "${stage}": use payload, installer, or nothing.`);
+  process.exit(1);
 }
-copyFileSync(join(release, "spacetify-setup.exe"), join(payload, "uninstall.exe"));
-copyFileSync(join(desktop, "src-tauri/icons/notification.png"), join(payload, "icon.png"));
-cpSync(join(root, "examples"), join(payload, "examples"), { recursive: true });
+const payload = join(targetDir, "setup-payload");
+
+if (stage !== "installer") {
+  // 1. The programs.
+  cargo(["build", "--release", "--locked", "-p", "spacetify-cli", "-p", "spacetify-service"]);
+  run("npx", ["tauri", "build", "--no-bundle"], { cwd: desktop });
+
+  // 2. The installer's window, and the uninstaller.
+  run("npm", ["run", "build:setup"], { cwd: desktop });
+  cargo(["build", "--release", "--locked", "-p", "spacetify-setup"], {
+    SPACETIFY_SETUP_PAYLOAD: "",
+  });
+
+  // 3. The files to install.
+  rmSync(payload, { recursive: true, force: true });
+  mkdirSync(payload, { recursive: true });
+  for (const name of ["spacetify-app.exe", "spacetify.exe", "spacetify-service.exe"]) {
+    copyFileSync(join(release, name), join(payload, name));
+  }
+  copyFileSync(join(release, "spacetify-setup.exe"), join(payload, "uninstall.exe"));
+  copyFileSync(join(desktop, "src-tauri/icons/notification.png"), join(payload, "icon.png"));
+  cpSync(join(root, "examples"), join(payload, "examples"), { recursive: true });
+  console.log(`\nFiles to install: ${payload}`);
+  if (stage === "payload") process.exit(0);
+}
 
 // 4. The installer.
+if (!existsSync(join(payload, "uninstall.exe"))) {
+  console.error(`No files to install in ${payload}: run \`npm run bundle -- payload\` first.`);
+  process.exit(1);
+}
 cargo(["build", "--release", "--locked", "-p", "spacetify-setup"], {
   SPACETIFY_SETUP_PAYLOAD: payload,
 });
