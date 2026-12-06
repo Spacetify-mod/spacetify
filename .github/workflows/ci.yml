@@ -285,6 +285,10 @@ jobs:
           sleep 15
           kill -0 "$pid"
           kill "$pid"
+          # The app starts the background service when it opens: stop it too,
+          # or the disk image stays busy.
+          pkill -f "$app/Contents/MacOS/spacetify-service" || true
+          sleep 2
           hdiutil detach /tmp/spacetify
 
       - name: SHA-256 of every file
