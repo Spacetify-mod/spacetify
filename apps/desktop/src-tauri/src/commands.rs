@@ -292,19 +292,22 @@ pub(crate) fn close_if_running(app: &AppHandle, lang: Lang, allowed: bool) -> An
     Ok(true)
 }
 
+/// Starts Spotify (unless it already runs), then hides spacetify's window so
+/// Spotify is the one in front.
 #[tauri::command]
-pub async fn launch_spotify(state: State<'_, Shared>) -> Answer<()> {
+pub async fn launch_spotify(app: AppHandle, state: State<'_, Shared>) -> Answer<()> {
     let state = state.inner().clone();
     blocking(move || {
         let lang = state.lang();
-        if spotify::is_running().map_err(fail(lang))? {
-            return Ok(());
+        if !spotify::is_running().map_err(fail(lang))? {
+            let install = state.install().map_err(fail(lang))?;
+            spotify::launch(&install, &[]).map_err(fail(lang))?;
         }
-        let install = state.install().map_err(fail(lang))?;
-        spotify::launch(&install, &[]).map_err(fail(lang))?;
         Ok(())
     })
-    .await
+    .await?;
+    tray::hide_main(&app);
+    Ok(())
 }
 
 // ------------------------------------------------------------------ mods
@@ -632,6 +635,20 @@ pub async fn repair_info(state: State<'_, Shared>, count: Option<usize>) -> Answ
     .await
 }
 
+/// Starts the service when the app opens, unless it runs already or the user
+/// stopped it themselves. A failure is only logged: the Repair page shows the
+/// service as stopped, with its button to start it.
+pub(crate) fn start_service_if_wanted(state: &Shared) {
+    if service::is_running(&state.service) || service::stopped_by_user(&state.service) {
+        return;
+    }
+    let started = service::executable()
+        .and_then(|exe| service::start(&state.service, &exe, &state.service_args()));
+    if let Err(err) = started {
+        tracing::warn!("could not start the service: {err}");
+    }
+}
+
 /// Starts or stops the service now.
 #[tauri::command]
 pub async fn set_service_running(state: State<'_, Shared>, on: bool) -> Answer<Done> {
@@ -640,7 +657,10 @@ pub async fn set_service_running(state: State<'_, Shared>, on: bool) -> Answer<D
         let lang = state.lang();
         let message = if on {
             let exe = service::executable().map_err(fail(lang))?;
-            match service::start(&state.service, &exe, &state.service_args()).map_err(fail(lang))? {
+            let outcome =
+                service::start(&state.service, &exe, &state.service_args()).map_err(fail(lang))?;
+            service::set_stopped_by_user(&state.service, false).map_err(fail(lang))?;
+            match outcome {
                 StartOutcome::Started => tr!(lang, "Service started.", "Service lancé."),
                 StartOutcome::AlreadyRunning => tr!(
                     lang,
@@ -650,6 +670,8 @@ pub async fn set_service_running(state: State<'_, Shared>, on: bool) -> Answer<D
             }
         } else {
             service::stop(&state.service).map_err(fail(lang))?;
+            // Stays stopped: the app no longer starts it when it opens.
+            service::set_stopped_by_user(&state.service, true).map_err(fail(lang))?;
             tr!(lang, "Service stopped.", "Service arrêté.")
         };
         let detail = (on && state.store().load_applied().ok().flatten().is_none()).then(|| {
@@ -664,7 +686,8 @@ pub async fn set_service_running(state: State<'_, Shared>, on: bool) -> Answer<D
     .await
 }
 
-/// Turns the start with Windows on or off.
+/// Turns the start with Windows on or off. Turning it on also starts the
+/// service now, rather than at the next login.
 #[tauri::command]
 pub async fn set_autostart(state: State<'_, Shared>, on: bool) -> Answer<Done> {
     let state = state.inner().clone();
@@ -673,10 +696,12 @@ pub async fn set_autostart(state: State<'_, Shared>, on: bool) -> Answer<Done> {
         let message = if on {
             let exe = service::executable().map_err(fail(lang))?;
             autostart::enable(&exe, &state.service_args()).map_err(fail(lang))?;
+            service::start(&state.service, &exe, &state.service_args()).map_err(fail(lang))?;
+            service::set_stopped_by_user(&state.service, false).map_err(fail(lang))?;
             tr!(
                 lang,
-                "The service will start with Windows. It shows as “spacetify” in Task Manager > Startup apps.",
-                "Le service démarrera avec Windows. Il apparaît comme « spacetify » dans Gestionnaire des tâches > Applications de démarrage."
+                "The service runs now and will start with Windows. It shows as “spacetify” in Task Manager > Startup apps.",
+                "Le service tourne et démarrera avec Windows. Il apparaît comme « spacetify » dans Gestionnaire des tâches > Applications de démarrage."
             )
         } else {
             autostart::disable().map_err(fail(lang))?;

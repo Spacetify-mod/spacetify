@@ -19,6 +19,8 @@
 //!   inbox/         requests (`check`, `restart-spotify`, `apply-later`,
 //!                  `apply-now`, `stop`): one file each, deleted once read
 //!   gallery.json   port and secret of the gallery's local server
+//!   stopped-by-user  present while the user has stopped the service: the
+//!                  app then no longer starts it when it opens
 //! ```
 //!
 //! The one exception to "files only" is the gallery page inside Spotify,
@@ -85,6 +87,11 @@ impl ServicePaths {
 
     pub fn inbox_dir(&self) -> PathBuf {
         self.dir.join("inbox")
+    }
+
+    /// Present while the user has stopped the service themselves.
+    pub fn stopped_by_user_file(&self) -> PathBuf {
+        self.dir.join("stopped-by-user")
     }
 }
 
@@ -414,6 +421,26 @@ fn spawn_detached(exe: &Path, args: &[String]) -> io::Result<std::process::Child
     }
 }
 
+/// Remembers whether the user stopped the service on purpose (from the app
+/// or the CLI). The app starts the service again when it opens, unless the
+/// user stopped it. A stop by the installer or the uninstaller is not one.
+pub fn set_stopped_by_user(paths: &ServicePaths, stopped: bool) -> Result<()> {
+    let file = paths.stopped_by_user_file();
+    if stopped {
+        fs::create_dir_all(&paths.dir).map_err(Error::io(&paths.dir))?;
+        fs::write(&file, b"stopped").map_err(Error::io(&file))
+    } else {
+        match fs::remove_file(&file) {
+            Err(err) if err.kind() != ErrorKind::NotFound => Err(Error::io(&file)(err)),
+            _ => Ok(()),
+        }
+    }
+}
+
+pub fn stopped_by_user(paths: &ServicePaths) -> bool {
+    paths.stopped_by_user_file().is_file()
+}
+
 /// Asks the service to stop and waits for it. Returns whether one was running.
 pub fn stop(paths: &ServicePaths) -> Result<bool> {
     if !is_running(paths) {
@@ -479,6 +506,18 @@ mod tests {
         assert!(InstanceLock::try_acquire(&paths).unwrap().is_none());
         drop(lock);
         assert!(!is_running(&paths));
+    }
+
+    #[test]
+    fn remembers_a_stop_by_the_user() {
+        let (_dir, paths) = paths();
+        assert!(!stopped_by_user(&paths));
+        set_stopped_by_user(&paths, false).unwrap();
+        assert!(!stopped_by_user(&paths));
+        set_stopped_by_user(&paths, true).unwrap();
+        assert!(stopped_by_user(&paths));
+        set_stopped_by_user(&paths, false).unwrap();
+        assert!(!stopped_by_user(&paths));
     }
 
     #[test]

@@ -35,6 +35,10 @@ pub fn run() {
         .manage(start_page)
         .setup(move |app| {
             tray::create(app.handle(), lang)?;
+            // The gallery inside Spotify needs the service: opening the app
+            // starts it, unless the user stopped it themselves.
+            let state = app.state::<state::Shared>().inner().clone();
+            std::thread::spawn(move || commands::start_service_if_wanted(&state));
             Ok(())
         })
         .on_window_event(|window, event| {
