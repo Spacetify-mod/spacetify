@@ -458,12 +458,46 @@ software. To keep that rare, spacetify:
   go*. Like most uninstallers, `uninstall.exe` runs a copy of itself from the
   temporary folder, so it can remove its own file.
 
-Planned for releases: programs built by GitHub Actions and signed through the
-[SignPath Foundation](https://signpath.org) (free signing for open-source
-projects), with the SHA-256 of every file published next to it. The CI is
-ready for it and already publishes `SHA256SUMS.txt` with every installer
-(Windows, macOS and Linux). On macOS, the app is only signed ad hoc for now:
-Apple's own signature and notarization need a paid Apple account.
+Every release is built by GitHub Actions from this repository, never on
+someone's computer, with the SHA-256 of every file published next to it
+(`SHA256SUMS-windows.txt`, `SHA256SUMS-macos.txt`, `SHA256SUMS-linux.txt`).
+A version tag makes a draft release, which a team member checks and
+publishes by hand. On macOS, the app is only signed ad hoc for now: Apple's
+own signature and notarization need a paid Apple account.
+
+### Code signing policy
+
+Windows releases are to be signed through the
+[SignPath Foundation](https://signpath.org), once it accepts the project;
+until then they are not signed. Free code signing provided by
+[SignPath.io](https://signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- **What is signed:** only the programs built from this repository's own
+  source by its GitHub Actions: `spacetify.exe`, `spacetify-service.exe`,
+  `spacetify-app.exe`, `uninstall.exe` and the installer. The programs are
+  signed first, then the installer is built around the signed programs and
+  signed in turn.
+- **Committers and reviewers:** the members of the
+  [Spacetify-mod](https://github.com/orgs/Spacetify-mod/people) organization.
+  Every change goes through a pull request and the CI before it reaches
+  `main`.
+- **Approvers:** [Adrix-fr](https://github.com/Adrix-fr) and
+  [RandomZeleff](https://github.com/RandomZeleff). Each signing request is
+  approved by hand by one of them.
+- Every team member must use two-factor authentication on GitHub and
+  SignPath.
+
+### Privacy policy
+
+spacetify does not collect or send any data about you or your computer. It
+connects to the internet only to download the gallery's list and the themes
+and extensions you choose to install, from this project's gallery repository
+on GitHub (or its jsDelivr mirror when GitHub cannot be reached). Nothing is
+ever uploaded: to submit a mod, the app opens GitHub's form in your browser,
+where you send it yourself. An extension you install may itself contact a
+website (to fetch lyrics, for example); the gallery shows which ones before
+you install it.
 
 If Microsoft Defender flags spacetify, you can report a false positive at
 <https://www.microsoft.com/wdsi/filesubmission>.
