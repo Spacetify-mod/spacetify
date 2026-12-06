@@ -77,6 +77,8 @@
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     plus:
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    down:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
     back:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     close:
@@ -192,6 +194,12 @@ button.stg-name{text-decoration:underline;text-decoration-color:rgba(237,237,237
 .stg-empty{margin:48px auto 0;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
 .stg-empty-icon{width:56px;height:56px;border-radius:28px;background:#1f1f22;display:flex;align-items:center;justify-content:center}
 .stg-empty-title{font-size:18px;font-weight:700}
+.stg-more{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);height:36px;padding:0 16px 0 12px;
+  border-radius:18px;border:1px solid rgba(237,237,237,.14);background:#1f1f22;color:#ededed;font-weight:700;font-size:13px;
+  display:inline-flex;align-items:center;gap:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.stg-more:hover{background:#2a2a2e}
+.stg-more.stg-raised{bottom:112px}
+.stg-more[hidden]{display:none}
 .stg-back{display:inline-flex;align-items:center;gap:6px;color:#a1a1a6;font-weight:700;font-size:13px;background:none;border:0;padding:0}
 .stg-detail{display:flex;gap:32px;align-items:flex-start;margin-top:24px;flex-wrap:wrap}
 .stg-detail .stg-preview{flex:1 1 340px;max-width:520px;height:300px}
@@ -1031,7 +1039,21 @@ button.stg-name{text-decoration:underline;text-decoration-color:rgba(237,237,237
         ),
       ),
     );
-    const scroll = h("div", { class: "stg-scroll", onscroll: lookSoon });
+    // On a mod's page, a button tells there is more to read further down
+    // (the "About" text) until that text comes into view.
+    let more = null;
+    const updateMore = () => {
+      if (!more) return;
+      const aboutBox = scroll.querySelector(".stg-about");
+      more.hidden = !aboutBox || aboutBox.getBoundingClientRect().top <= scroll.getBoundingClientRect().bottom - 48;
+    };
+    const scroll = h("div", {
+      class: "stg-scroll",
+      onscroll: () => {
+        lookSoon();
+        updateMore();
+      },
+    });
     root.append(scroll);
 
     if (state.serviceDown) {
@@ -1055,7 +1077,25 @@ button.stg-name{text-decoration:underline;text-decoration-color:rgba(237,237,237
     const mods = state.data.mods || [];
     const shown = state.detail && mods.find((mod) => mod.id === state.detail);
     if (shown) {
-      scroll.append(detailView(shown));
+      const view = detailView(shown);
+      scroll.append(view);
+      more = h(
+        "button",
+        {
+          class: state.restartNeeded && !state.restarting ? "stg-more stg-raised" : "stg-more",
+          hidden: true,
+          onclick: () => {
+            const aboutBox = scroll.querySelector(".stg-about");
+            if (aboutBox) scroll.scrollTo({ top: scroll.scrollTop + aboutBox.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16, behavior: "smooth" });
+          },
+        },
+        icon(ICONS.down),
+        t("About", "À propos"),
+      );
+      root.append(more);
+      // The pictures and the text arrive after the page is drawn.
+      new ResizeObserver(safe(updateMore)).observe(view);
+      requestAnimationFrame(safe(updateMore));
     } else {
       state.detail = null;
       scroll.append(...header(mods));
