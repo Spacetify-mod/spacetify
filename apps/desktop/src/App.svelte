@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Settings2 } from "@lucide/svelte";
+  import { Download, Settings2, X } from "@lucide/svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, events } from "./lib/api";
   import Logo from "./lib/Logo.svelte";
   import WindowControls from "./lib/WindowControls.svelte";
   import Overlays from "./lib/Overlays.svelte";
-  import { app, refreshOverview, runAction, tr, type Page } from "./lib/state.svelte";
+  import { app, refreshOverview, refreshUpdate, runAction, showError, tr, type Page } from "./lib/state.svelte";
   import Home from "./pages/Home.svelte";
   import Themes from "./pages/Themes.svelte";
   import Extensions from "./pages/Extensions.svelte";
@@ -26,6 +27,19 @@
   ];
 
   let ready = $state(false);
+  // A newer spacetify, unless its banner was closed.
+  const update = $derived(
+    app.update?.enabled && app.update.available && !app.update.dismissed ? app.update : null,
+  );
+
+  async function closeUpdate() {
+    if (!update?.available) return;
+    try {
+      app.update = await api.dismissUpdate(update.available);
+    } catch (error) {
+      showError(error);
+    }
+  }
   // On Windows the system title bar is hidden: the header takes its place.
   const ownTitleBar = navigator.userAgent.includes("Windows");
 
@@ -66,7 +80,11 @@
       }
       ready = true;
       await refreshOverview();
+      await refreshUpdate();
     })();
+    // The app stays in the notification area for days: look again now and
+    // then (GitHub is only asked when the last answer is a few hours old).
+    const updateTimer = setInterval(() => refreshUpdate(), 60 * 60 * 1000);
     // Keeps the status fresh while the window is shown.
     const timer = setInterval(() => {
       if (!document.hidden && !app.busy) refreshOverview();
@@ -75,6 +93,7 @@
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("pointerdown", pointer);
       clearInterval(timer);
+      clearInterval(updateTimer);
       unlisten.forEach((p) => p.then((stop) => stop()));
     };
   });
@@ -110,6 +129,22 @@
       <WindowControls />
     {/if}
   </header>
+
+  {#if update}
+    <div class="update" role="status">
+      <Download size={15} strokeWidth={1.75} />
+      <p>
+        {tr(`spacetify ${update.available} is available.`, `spacetify ${update.available} est disponible.`)}
+        <span class="meta">{tr(`You have ${update.current}.`, `Tu as la ${update.current}.`)}</span>
+      </p>
+      <button class="btn primary small" onclick={() => openUrl(update.url).catch(showError)}
+        >{tr("Download", "Télécharger")}</button
+      >
+      <button class="close" aria-label={tr("Later", "Plus tard")} title={tr("Later", "Plus tard")} onclick={closeUpdate}>
+        <X size={14} strokeWidth={1.75} />
+      </button>
+    </div>
+  {/if}
 
   <main class="scroll">
     {#if ready}
@@ -216,6 +251,50 @@
     align-items: center;
     justify-content: center;
     flex: none;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    padding: 8px 12px 8px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: 13px;
+  }
+  .update :global(svg) {
+    color: var(--accent);
+    flex: none;
+  }
+  .update p {
+    flex: 1;
+    min-width: 0;
+  }
+  .update .meta {
+    margin-left: 4px;
+  }
+  .update .small {
+    height: 28px;
+  }
+  .update .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--r-control);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .update .close:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .update .close :global(svg) {
+    color: inherit;
   }
   main {
     flex: 1;

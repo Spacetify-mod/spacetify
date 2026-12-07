@@ -148,6 +148,17 @@ export function installMock() {
             { label: "marketplace", detail: "Remplacé par la galerie spacetify, intégrée à Spotify", tone: "good" },
           ],
         };
+      case "update_status":
+      case "set_update_checks":
+      case "dismiss_update":
+        return {
+          current: "0.4.0",
+          available: "0.6.0",
+          url: "https://github.com/spacetify-mod/spacetify/releases/latest",
+          dismissed: cmd === "dismiss_update",
+          enabled: cmd === "set_update_checks" ? !!(args as { enabled?: boolean })?.enabled : true,
+          checkedAt: Math.floor(now / 1000) - 3600,
+        };
       case "leave_spicetify":
         return {
           message: "Tu as quitté Spicetify. Tes mods ne disparaissent plus après les mises à jour de Spotify.",

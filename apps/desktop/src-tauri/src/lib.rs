@@ -8,6 +8,7 @@ mod state;
 mod submit;
 mod terminal;
 mod tray;
+mod updates;
 
 use std::sync::PoisonError;
 
@@ -77,6 +78,9 @@ pub fn run() {
             submit::submit_prepare,
             terminal::run_cli,
             terminal::stop_cli,
+            updates::update_status,
+            updates::set_update_checks,
+            updates::dismiss_update,
         ])
         .build(tauri::generate_context!());
 
