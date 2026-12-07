@@ -11,7 +11,9 @@ use crate::{Error, Result};
 
 /// Name of the entry on every system.
 pub const ENTRY_NAME: &str = "spacetify";
-const MAC_LABEL: &str = "io.github.adrix-fr.spacetify";
+/// The LaunchAgent's name on macOS, the app's identifier.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAC_LABEL: &str = crate::setup::APP_ID;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Autostart {
@@ -69,7 +71,11 @@ fn backend() -> EntryFile {
     let dir = dirs::home_dir()
         .unwrap_or_default()
         .join("Library/LaunchAgents");
-    EntryFile::new(dir.join(format!("{MAC_LABEL}.plist")), Format::LaunchAgent)
+    let entry = EntryFile::new(dir.join(format!("{MAC_LABEL}.plist")), Format::LaunchAgent);
+    for old in crate::setup::OLD_APP_IDS {
+        entry.take_over(&dir.join(format!("{old}.plist")), old);
+    }
+    entry
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -297,6 +303,24 @@ impl EntryFile {
         crate::backup::write_atomic(&self.path, text.as_bytes())
     }
 
+    /// Moves an entry written under an older name to this one, keeping
+    /// what it starts. Best effort.
+    fn take_over(&self, old: &Path, old_label: &str) {
+        let Ok(text) = std::fs::read_to_string(old) else {
+            return;
+        };
+        if !self.path.exists() {
+            let text = text.replace(
+                &format!("<string>{old_label}</string>"),
+                &format!("<string>{MAC_LABEL}</string>"),
+            );
+            if crate::backup::write_atomic(&self.path, text.as_bytes()).is_err() {
+                return;
+            }
+        }
+        let _ = std::fs::remove_file(old);
+    }
+
     fn disable(&self) -> Result<()> {
         match std::fs::remove_file(&self.path) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(failed(err)),
@@ -364,6 +388,26 @@ mod tests {
             entry.disable().unwrap();
             assert_eq!(entry.status().unwrap(), Autostart::Off);
         }
+    }
+
+    #[test]
+    fn takes_over_an_entry_with_an_older_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.plist");
+        std::fs::write(
+            &old,
+            launch_agent(Path::new("/A/spacetify-service"), &[]).replace(MAC_LABEL, "old.label"),
+        )
+        .unwrap();
+        let entry = EntryFile::new(dir.path().join("new.plist"), Format::LaunchAgent);
+        entry.take_over(&old, "old.label");
+        assert!(!old.exists());
+        let text = std::fs::read_to_string(dir.path().join("new.plist")).unwrap();
+        assert!(
+            text.contains(&format!("<string>{MAC_LABEL}</string>")),
+            "{text}"
+        );
+        assert!(text.contains("<string>/A/spacetify-service</string>"));
     }
 
     #[test]
