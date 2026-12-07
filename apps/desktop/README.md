@@ -100,7 +100,7 @@ What it does, for the current user only and without admin rights:
 - adds that folder to the user `Path`, so `spacetify` works in any new
   terminal;
 - registers the name and icon of notifications
-  (`HKCU\Software\Classes\AppUserModelId\io.github.adrix-fr.spacetify`), so
+  (`HKCU\Software\Classes\AppUserModelId\io.github.spacetify-mod.spacetify`), so
   the service's notifications show as "spacetify";
 - if automatic repair was on from another copy (for example a build in
   `target\release`), moves its startup entry to the installed copy and
@@ -153,24 +153,32 @@ Debian 12 and Fedora containers, where it starts the app too.
 ## Signing
 
 The CI builds the installer on every push (artifact `spacetify-windows`, with
-`SHA256SUMS.txt`). Signing is prepared for the
-[SignPath Foundation](https://signpath.org), free for open-source projects,
-and turns on by itself once these repository secrets exist:
-`SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID`. The SignPath project is
-expected to be named `spacetify`, with a `release-signing` policy and the
-artifact configuration in `.signpath/artifact-configuration.xml` (slug
-`windows`). Signing runs only for `v*` tags and manual runs.
+`SHA256SUMS.txt`). Signing goes through the
+[SignPath Foundation](https://signpath.org), free for open-source projects
+that already publish releases, and turns on by itself once these repository
+secrets exist: `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID`. It runs
+only for `v*` tags and manual runs, in two rounds, each approved by hand on
+SignPath:
 
-That configuration signs the installer and the three programs uploaded next
-to it. The copies packed inside the installer are not signed yet: that needs
-a signing step in `scripts/bundle.mjs` before the files are packed, to add
-once the account exists.
+1. the four programs (`spacetify-app.exe`, `spacetify.exe`,
+   `spacetify-service.exe`, `uninstall.exe`) are signed, then put back where
+   `npm run bundle -- installer` packs them;
+2. the installer built around them is signed in turn.
 
-## Automatic updates of the app
+SignPath side: project `spacetify`, signing policy `release-signing`, and
+two artifact configurations, `programs` and `installer`, whose XML is in
+[`.signpath/`](../../.signpath).
 
-Not set up. It is possible with Tauri's updater plugin and GitHub Releases,
-and needs: a signing key pair for updates (the private key as a CI secret, the
-public key in `tauri.conf.json`), a release workflow that publishes the
-installer with its `.sig` file and a `latest.json`, and a check in the app.
-The app would then download its updates from GitHub, which has to be
-weighed against the "never downloads anything" rule followed so far.
+## New versions
+
+The app does not update itself. Once a day the background service asks
+GitHub for the latest release (`crates/core/src/update.rs`) and shows a
+notification when it is newer; the window asks too when it opens, and shows
+a banner. Both open the release page, where the user downloads the new
+installer, which replaces the old copy. The answer and the user's choices
+(checks off, banner closed for a version) are in
+`<data>/service/update.json`.
+
+One-click updates (download, check, install) wait for signed releases: a
+program that downloads and runs another, unsigned one is what antivirus
+software watches for.

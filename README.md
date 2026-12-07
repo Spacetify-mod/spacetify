@@ -2,17 +2,22 @@
 
 **Your theme will never disappear after a Spotify update again.**
 
+[Website](https://spacetify-mod.github.io) ·
+[Download](https://github.com/spacetify-mod/spacetify/releases/latest) ·
+[Gallery](https://github.com/spacetify-mod/gallery) ·
+[Français](https://spacetify-mod.github.io/fr/)
+
 A mod manager for the Spotify desktop client, built to survive Spotify
 updates: when Spotify updates itself and wipes the mods, spacetify puts them
 back on its own, without a command to type. Coming from Spicetify? One click
 moves you over, your themes included (see
 [Leaving Spicetify](#leaving-spicetify)).
 
-> **Status: early development (phase 5).** The core, the CLI, themes,
-> extensions, automatic repair after updates and the desktop app with its
-> Windows installer work on Windows. macOS and Linux are supported in the
-> code, and the CI builds their packages and checks that they install and
-> start, but they are untested on real computers.
+> **Status: first public releases.** spacetify is used every day on Windows.
+> The macOS and Linux packages are built and checked by the CI on every
+> change (they install and start on clean systems), but have been tried on
+> few real computers so far: reports are very welcome in the
+> [issues](https://github.com/spacetify-mod/spacetify/issues).
 
 ## Why
 
@@ -47,12 +52,27 @@ spacetify takes a different approach:
 
 ## Install
 
-### Windows installer
+### Windows
 
-There are no releases yet. The CI builds the installer on every push: open
-the latest run of the *CI* workflow on GitHub and download the
-`spacetify-windows` artifact (it holds `SHA256SUMS.txt` too). Or build it
-yourself, see [apps/desktop/README.md](apps/desktop/README.md).
+In one line, from PowerShell:
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/spacetify-mod/spacetify/main/install.ps1 | iex
+```
+
+It downloads the installer of the [latest release](https://github.com/spacetify-mod/spacetify/releases/latest),
+checks it against the SHA-256 published with it, then opens it. Or download
+`spacetify_<version>_x64-setup.exe` from that page yourself.
+
+> **"Windows protected your PC"?** spacetify is not code-signed yet: free
+> signing for open-source projects (the [SignPath Foundation](https://signpath.org))
+> first needs a project with a few public releases, so it comes later. Until
+> then, Windows SmartScreen warns about the installer when it comes from a
+> browser, as for any new program. Click *More info*, then *Run anyway*. To
+> check the file first, compare `Get-FileHash .\spacetify_*_x64-setup.exe`
+> with the line in `SHA256SUMS-windows.txt` on the release page. On a new
+> Windows 11 where *Smart App Control* is on, unsigned programs are blocked
+> outright: that will be solved by the signature.
 
 It installs for your user only, without admin rights: the app, the
 `spacetify` command (added to your `Path`, so it works in any new terminal)
@@ -62,9 +82,15 @@ Apps*: it offers to put Spotify back first, and keeps your mods and backups.
 
 ### macOS
 
-The CI builds a `.dmg` on every push: download the `spacetify-macos`
-artifact from the latest *CI* run (with its `SHA256SUMS.txt`). One file for
-every Mac, Apple Silicon or Intel.
+In one line, from the Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/spacetify-mod/spacetify/main/install.sh | sh
+```
+
+Or download the `.dmg` from the [latest release](https://github.com/spacetify-mod/spacetify/releases/latest)
+(its SHA-256 is in `SHA256SUMS-macos.txt`). One file for every Mac, Apple
+Silicon or Intel.
 
 1. Open the `.dmg` and drag *spacetify* into *Applications*. Start it from
    there: from anywhere else, the automatic repair may not find its service
@@ -82,12 +108,16 @@ Your mods and backups stay.
 
 ### Linux
 
-The CI builds a `.deb` (Ubuntu, Debian, Linux Mint, Pop!\_OS…) and an `.rpm`
-(Fedora, openSUSE…) on every push: download the `spacetify-linux` artifact
-from the latest *CI* run (with its `SHA256SUMS.txt`). They are for 64-bit
-Intel and AMD processors.
+In one line, from a terminal:
 
-Open the file with your software centre, or in a terminal:
+```sh
+curl -fsSL https://raw.githubusercontent.com/spacetify-mod/spacetify/main/install.sh | sh
+```
+
+Or download the `.deb` (Ubuntu, Debian, Linux Mint, Pop!\_OS…) or the
+`.rpm` (Fedora, openSUSE…) from the [latest release](https://github.com/spacetify-mod/spacetify/releases/latest)
+(their SHA-256 are in `SHA256SUMS-linux.txt`). They are for 64-bit Intel and
+AMD processors. Open the file with your software centre, or in a terminal:
 
 ```sh
 sudo apt install ./spacetify_*_amd64.deb   # Ubuntu, Debian, Mint…
@@ -100,6 +130,15 @@ example mods in `/usr/lib/spacetify` and the menu entry. spacetify itself
 still runs as your user, without admin rights. To uninstall, first run
 `spacetify restore` and `spacetify service disable`, then remove the
 `spacetify` package. Your mods and backups stay.
+
+### Updates
+
+When a new version of spacetify is out, the app shows a banner and the
+background service a notification, with a button to its download page. They
+ask GitHub once a day (see the [privacy policy](#privacy-policy)) and can be
+turned off in the app's *Settings*. Nothing is downloaded or installed on its
+own: run the new installer (or the one-line command again), which replaces
+the old version and keeps your mods, settings and backups.
 
 ### From source
 
@@ -289,7 +328,8 @@ How it works:
   (`spacetify enable ID` turns one back on), and says so.
 - It only uses the file method. It never starts Spotify with `--live`'s
   debugging port and never needs admin rights. It downloads nothing but what
-  you install from the gallery (see above).
+  you install from the gallery (see above), and once a day asks GitHub
+  whether a new version of spacetify is out (see *Updates*).
 - It keeps Spotify in step with your mods. When a theme, an extension or a
   setting changed (in the app, the CLI or the gallery), or spacetify itself
   was updated, it applies them again the next time Spotify is closed, or
@@ -340,7 +380,8 @@ control it. Use it if you understand that trade-off.
 
 Mods go in the `themes` and `extensions` folders, and `config.toml` remembers
 which ones are on. The service keeps its status, events and log in
-`service` next to the backups, and the last gallery list in `gallery`.
+`service` next to the backups (with `update.json`, the last answer about new
+versions), and the last gallery list in `gallery`.
 
 Set `SPACETIFY_HOME` to keep everything in a single folder instead.
 
@@ -349,7 +390,7 @@ What `spacetify service enable` adds to the system, and nothing else:
 | System  | Entry                                                                       |
 | ------- | --------------------------------------------------------------------------- |
 | Windows | value `spacetify` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| macOS   | `~/Library/LaunchAgents/io.github.adrix-fr.spacetify.plist`                 |
+| macOS   | `~/Library/LaunchAgents/io.github.spacetify-mod.spacetify.plist`            |
 | Linux   | `~/.config/autostart/spacetify-service.desktop`                             |
 
 On Windows it shows as *spacetify* in Task Manager > Startup apps, where it
@@ -358,7 +399,7 @@ the Task Manager's on/off flag for it).
 
 The Windows installer also adds, for the current user only: its folder in
 the user `Path` (`HKCU\Environment`), the name of its notifications
-(`HKCU\Software\Classes\AppUserModelId\io.github.adrix-fr.spacetify`), and
+(`HKCU\Software\Classes\AppUserModelId\io.github.spacetify-mod.spacetify`), and
 the usual Start menu and desktop shortcuts and uninstall information
 (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\spacetify`).
 Uninstalling removes them all.
@@ -386,6 +427,7 @@ crates/
     src/gallery/      the gallery: official list, checked downloads, local server,
                       submissions (submission.rs) and their security review (review.rs)
     src/setup.rs      what the Windows installer sets up (Path, notification name)
+    src/update.rs     tells when a new version of spacetify is out
     src/config.rs     config.toml and app folders
     assets/runtime.js the code injected into Spotify that runs extensions
     assets/gallery.js the gallery page drawn inside Spotify
@@ -429,16 +471,18 @@ Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 4. ~~Desktop app (Tauri) with its own Windows installer~~
 5. ~~A gallery inside Spotify: browse, install and turn on themes and
    extensions without leaving Spotify~~
-6. Anyone can submit a theme or an extension to the gallery; a robot checks
-   it and the maintainers accept or refuse each request (in progress)
+6. ~~Anyone can submit a theme or an extension to the gallery; a robot checks
+   it and the maintainers accept or refuse each request~~
+7. Signed Windows releases (SignPath Foundation), then updates in one click
+   from the app
 
-Phases 5 and 6 are detailed in [docs/roadmap.md](docs/roadmap.md).
+The details are in [docs/roadmap.md](docs/roadmap.md).
 
 ## Releases and antivirus software
 
-There are no releases yet. New, unsigned programs that start with Windows and
-change another app's files are sometimes flagged by mistake by antivirus
-software. To keep that rare, spacetify:
+New, unsigned programs that start with Windows and change another app's
+files are sometimes flagged by mistake by antivirus software. To keep that
+rare, spacetify:
 
 - has clear names (`spacetify.exe`, `spacetify-service.exe`) and Windows
   version information (product, publisher, description, version);
@@ -451,6 +495,9 @@ software. To keep that rare, spacetify:
   text files (CSS, JavaScript, TOML, images) that run inside Spotify like a
   web page, from this repository's official list only, when you click
   *Install*, each one checked against the SHA-256 written in the list;
+- looks for new versions of itself once a day with one small request to
+  GitHub, and only tells you: it never downloads or installs an update on
+  its own;
 - never uploads anything: to submit a mod, the app makes a `.zip` and opens
   GitHub's form in your browser, where you send it yourself;
 - installs for the current user only, with its own small installer
@@ -468,9 +515,10 @@ own signature and notarization need a paid Apple account.
 ### Code signing policy
 
 Windows releases are to be signed through the
-[SignPath Foundation](https://signpath.org), once it accepts the project;
-until then they are not signed. Free code signing provided by
-[SignPath.io](https://signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). It only takes projects that
+have already published releases, so the first ones are not signed; the CI
+is ready and signs every release once the project is accepted. Free code
+signing provided by [SignPath.io](https://signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).
 
 - **What is signed:** only the programs built from this repository's own
@@ -491,9 +539,17 @@ until then they are not signed. Free code signing provided by
 ### Privacy policy
 
 spacetify does not collect or send any data about you or your computer. It
-connects to the internet only to download the gallery's list and the themes
-and extensions you choose to install, from this project's gallery repository
-on GitHub (or its jsDelivr mirror when GitHub cannot be reached). Nothing is
+connects to the internet only:
+
+- to download the gallery's list and the themes and extensions you choose to
+  install, from this project's gallery repository on GitHub (or its jsDelivr
+  mirror when GitHub cannot be reached);
+- once a day, to ask GitHub's API for the number of the latest version of
+  spacetify (`api.github.com/repos/spacetify-mod/spacetify/releases/latest`).
+  Like any website, GitHub sees your IP address; nothing else is sent. Turn
+  it off in the app's *Settings*.
+
+There is no account, no statistics and no tracking. Nothing is
 ever uploaded: to submit a mod, the app opens GitHub's form in your browser,
 where you send it yourself. An extension you install may itself contact a
 website (to fetch lyrics, for example); the gallery shows which ones before

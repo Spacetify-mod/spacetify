@@ -51,7 +51,10 @@ cd apps/desktop && npm run check
   a mod the user installs from the gallery: listed in `gallery/index.json` of
   [spacetify-mod/gallery](https://github.com/spacetify-mod/gallery),
   fetched when they click *Install*, every file checked against its SHA-256,
-  then validated like any mod. Nothing else goes to the internet. The
+  then validated like any mod. The only other request is the daily look for
+  a new version (`crates/core/src/update.rs`): one call to GitHub's API,
+  which can be turned off, and which never downloads the update itself.
+  Nothing else goes to the internet. The
   gallery's local server (`crates/core/src/gallery/server.rs`) listens on
   `127.0.0.1` only and answers Spotify's interface only, with its secret.
 - **Submissions are reviewed, never run.** Mods sent to the gallery are

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "installer": paste it into the SignPath
+  project "spacetify". The CI uploads a zip holding the one installer,
+  spacetify_<version>_x64-setup.exe, built around the programs already
+  signed with "programs.xml". See apps/desktop/README.md, "Signing".
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="spacetify_*_x64-setup.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
