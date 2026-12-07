@@ -49,6 +49,7 @@ pub fn enable(ctx: &Context) -> Result<()> {
     autostart::enable(&exe, &service_args(ctx))?;
     service::start(&ctx.service, &exe, &service_args(ctx))?;
     service::set_stopped_by_user(&ctx.service, false)?;
+    service::set_autostart_off_by_user(&ctx.service, false)?;
     ui::success(tr!(
         lang,
         "Automatic repair is on. The service runs now and will start with the computer.",
@@ -75,6 +76,7 @@ pub fn disable(ctx: &Context) -> Result<()> {
     let lang = ctx.lang;
     service::stop(&ctx.service)?;
     service::set_stopped_by_user(&ctx.service, true)?;
+    service::set_autostart_off_by_user(&ctx.service, true)?;
     autostart::disable()?;
     ui::success(tr!(
         lang,
