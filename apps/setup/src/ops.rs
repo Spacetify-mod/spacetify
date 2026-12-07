@@ -274,7 +274,9 @@ pub fn uninstall(dir: &Path, restore: bool, report: &dyn Report) -> Outcome {
     }
     // The app window's cache (WebView2), not settings: those are in config.toml.
     if let Some(local) = dirs::data_local_dir() {
-        let _ = std::fs::remove_dir_all(local.join(setup::APP_ID));
+        for id in std::iter::once(&setup::APP_ID).chain(setup::OLD_APP_IDS) {
+            let _ = std::fs::remove_dir_all(local.join(id));
+        }
     }
     files::remove_dir_if_empty(dir);
     report.step(Step::Remove, StepState::Done);

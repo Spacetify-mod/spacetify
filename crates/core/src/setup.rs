@@ -22,7 +22,11 @@ use crate::{Lang, Result, tr};
 
 /// Identifier of the desktop app, also used as the notification name on
 /// Windows and the LaunchAgent label on macOS.
-pub const APP_ID: &str = "io.github.adrix-fr.spacetify";
+pub const APP_ID: &str = "io.github.spacetify-mod.spacetify";
+
+/// Identifiers used by test builds before the first release. Whatever they
+/// left (notification name, window cache, LaunchAgent) is cleaned up.
+pub const OLD_APP_IDS: &[&str] = &["io.github.adrix-fr.spacetify"];
 
 /// Name shown on notifications.
 pub const DISPLAY_NAME: &str = "spacetify";
@@ -50,6 +54,7 @@ pub fn after_install(dir: &Path, paths: &ServicePaths) -> Result<Steps> {
         ));
     }
     steps.extend(setup_autostart(dir, paths)?);
+    forget_old_window_cache();
     Ok(steps)
 }
 
@@ -82,6 +87,19 @@ pub fn before_uninstall(dir: &Path, paths: &ServicePaths) -> Result<Steps> {
 /// Whether notifications can use spacetify's own name.
 pub fn app_id_registered() -> bool {
     platform::app_id_registered()
+}
+
+/// The window's cache of test builds made before the first release, kept
+/// under their old identifier. Best effort; settings are not in it.
+fn forget_old_window_cache() {
+    if !cfg!(windows) {
+        return;
+    }
+    if let Some(local) = dirs::data_local_dir() {
+        for id in OLD_APP_IDS {
+            let _ = std::fs::remove_dir_all(local.join(id));
+        }
+    }
 }
 
 /// Whether `command` (a startup command line) runs a program from `dir`.
@@ -181,7 +199,7 @@ mod platform {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, RegType};
     use winreg::{RegKey, RegValue};
 
-    use super::{APP_ID, DISPLAY_NAME, Steps, path_with, path_without, stop_service};
+    use super::{APP_ID, DISPLAY_NAME, OLD_APP_IDS, Steps, path_with, path_without, stop_service};
     use crate::service::autostart::{self, Autostart};
     use crate::service::{self, ServicePaths};
     use crate::{Error, Lang, Result, tr};
@@ -289,6 +307,8 @@ mod platform {
     pub struct Keys {
         environment: String,
         app_id: String,
+        /// Names of test builds before the first release.
+        old_app_ids: Vec<String>,
     }
 
     impl Keys {
@@ -296,6 +316,10 @@ mod platform {
             Self {
                 environment: ENVIRONMENT.to_owned(),
                 app_id: format!(r"{APP_IDS}\{APP_ID}"),
+                old_app_ids: OLD_APP_IDS
+                    .iter()
+                    .map(|id| format!(r"{APP_IDS}\{id}"))
+                    .collect(),
             }
         }
 
@@ -305,6 +329,10 @@ mod platform {
             Self {
                 environment: format!(r"{base}\Environment"),
                 app_id: format!(r"{base}\AppUserModelId\{APP_ID}"),
+                old_app_ids: OLD_APP_IDS
+                    .iter()
+                    .map(|id| format!(r"{base}\AppUserModelId\{id}"))
+                    .collect(),
             }
         }
 
@@ -370,6 +398,7 @@ mod platform {
         }
 
         pub fn register_app_id(&self, icon: &Path) -> Result<()> {
+            self.forget_old_app_ids();
             let hkcu = RegKey::predef(HKEY_CURRENT_USER);
             let (key, _) = hkcu.create_subkey(&self.app_id).map_err(failed)?;
             key.set_value("DisplayName", &DISPLAY_NAME)
@@ -381,7 +410,16 @@ mod platform {
             Ok(())
         }
 
+        /// Best effort: an old name left behind only shows in the system's
+        /// notification settings.
+        fn forget_old_app_ids(&self) {
+            for key in &self.old_app_ids {
+                let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key);
+            }
+        }
+
         pub fn unregister_app_id(&self) -> Result<()> {
+            self.forget_old_app_ids();
             match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&self.app_id) {
                 Err(err) if err.kind() != ErrorKind::NotFound => Err(failed(err)),
                 _ => Ok(()),
