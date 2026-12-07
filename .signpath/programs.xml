@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "programs": paste it into the SignPath
+  project "spacetify". The CI uploads a zip holding the four programs at its
+  root (spacetify-app.exe, spacetify.exe, spacetify-service.exe,
+  uninstall.exe); each gets an Authenticode signature. They are then packed
+  into the installer, which is signed with "installer.xml".
+  See apps/desktop/README.md, "Signing".
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="spacetify-app.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="spacetify.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="spacetify-service.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="uninstall.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

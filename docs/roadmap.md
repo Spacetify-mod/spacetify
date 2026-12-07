@@ -1,12 +1,11 @@
 # Roadmap
 
-Phases 1 to 4 are done and on `main`: the core and the CLI, themes and
-extensions, the background service that repairs mods after a Spotify update,
-and the desktop app with its own Windows installer.
+Phases 1 to 6 are done: the core and the CLI, themes and extensions, the
+background service that repairs mods after a Spotify update, the desktop app
+with its own installers, the gallery inside Spotify, and submissions to the
+gallery. This page details the last two, then what comes next.
 
-This page details what comes next.
-
-## Phase 5: a gallery inside Spotify (in progress)
+## Phase 5: a gallery inside Spotify (done)
 
 A page of its own inside Spotify's interface, where you browse themes and
 extensions, install them, turn them on or off, and apply the changes, all
@@ -41,7 +40,7 @@ without leaving Spotify or opening the spacetify app.
   exactly what is downloaded, from where, when, and how it is checked.
   spacetify still never downloads programs.
 
-## Phase 6: anyone can submit a mod (in progress)
+## Phase 6: anyone can submit a mod (done)
 
 People send their own themes and extensions to the gallery. Each request is
 checked by a robot, then accepted or refused by the spacetify team. Only
@@ -73,3 +72,19 @@ is no server of our own to run or secure.
   the account that sent the mod first can update it (`gallery/owners.json`).
 - **Removal.** A mod can be taken off the list at any time, for example if
   it stops working or breaks the rules.
+
+## Phase 7: signed releases and updates in one click (next)
+
+- **Telling about new versions (done).** Once a day the background service
+  asks GitHub for the latest release and shows a notification when it is
+  newer; the app shows a banner. Both open the release page: nothing is
+  downloaded on its own. It can be turned off in the app's *Settings*.
+- **Code signing.** The SignPath Foundation signs open-source programs for
+  free, but only for projects that already publish releases. The CI is
+  ready (`.github/workflows/ci.yml`, `.signpath/`): once the project is
+  accepted, two repository secrets turn signing on for every release, and
+  Windows stops warning about the installer.
+- **Updates in one click.** Once releases are signed, the app's *Download*
+  button can download the new installer itself, check its SHA-256 and
+  signature, and run it. Not before: a program that downloads and runs
+  another, unsigned one is what antivirus software watches for.
