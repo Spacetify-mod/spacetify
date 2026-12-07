@@ -304,7 +304,8 @@ impl EntryFile {
     }
 
     /// Moves an entry written under an older name to this one, keeping
-    /// what it starts. Best effort.
+    /// what it starts. Best effort. Only macOS ever had an older name.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn take_over(&self, old: &Path, old_label: &str) {
         let Ok(text) = std::fs::read_to_string(old) else {
             return;
