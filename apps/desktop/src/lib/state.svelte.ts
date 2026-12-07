@@ -1,6 +1,6 @@
 // Shared state of the window: language, the latest overview, the long
 // operation in progress, messages and the confirmation dialog.
-import { api, failureMessage, isFailure, type Overview } from "./api";
+import { api, failureMessage, isFailure, type Overview, type UpdateView } from "./api";
 
 export const app = $state({
   lang: "en" as "en" | "fr",
@@ -8,7 +8,19 @@ export const app = $state({
   /** Label of the long operation in progress, if any. */
   busy: null as string | null,
   page: "home" as Page,
+  /** A newer spacetify, as GitHub last told. */
+  update: null as UpdateView | null,
 });
+
+/** Looks for a newer spacetify. `now` asks GitHub at once, otherwise only
+ *  if the last answer is a few hours old. Quiet on failure, unless `now`. */
+export async function refreshUpdate(now = false) {
+  try {
+    app.update = await api.updateStatus(now);
+  } catch (error) {
+    if (now) showError(error);
+  }
+}
 
 export type Page = "home" | "themes" | "extensions" | "compat" | "repair" | "submit" | "terminal" | "settings";
 

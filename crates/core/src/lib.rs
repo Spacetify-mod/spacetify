@@ -19,6 +19,7 @@ pub mod service;
 pub mod setup;
 pub mod spicetify;
 pub mod spotify;
+pub mod update;
 
 #[cfg(test)]
 mod testing;

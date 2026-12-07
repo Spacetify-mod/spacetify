@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ExternalLink, FolderOpen } from "@lucide/svelte";
+  import { Download, ExternalLink, FolderOpen, RefreshCw } from "@lucide/svelte";
   import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
   import { api, type SettingsView } from "../lib/api";
   import Logo from "../lib/Logo.svelte";
-  import { app, refreshOverview, showError, tr } from "../lib/state.svelte";
+  import Toggle from "../lib/Toggle.svelte";
+  import { app, refreshOverview, refreshUpdate, showError, toast, tr } from "../lib/state.svelte";
 
   const REPO = "https://github.com/spacetify-mod/spacetify";
   let settings = $state<SettingsView | null>(null);
@@ -17,7 +18,40 @@
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    load();
+    if (!app.update) refreshUpdate();
+  });
+
+  let checking = $state(false);
+
+  async function checkNow() {
+    checking = true;
+    await refreshUpdate(true);
+    checking = false;
+    const update = app.update;
+    if (update && !update.available && update.checkedAt) {
+      toast("good", tr(`You have the latest version (${update.current})`, `Tu as la dernière version (${update.current})`));
+    }
+  }
+
+  async function setUpdateChecks(enabled: boolean) {
+    try {
+      app.update = await api.setUpdateChecks(enabled);
+      if (enabled) await refreshUpdate();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function checkedLabel(at: number | null): string {
+    if (!at) return tr("Not checked yet", "Pas encore vérifié");
+    const date = new Date(at * 1000).toLocaleString(app.lang === "fr" ? "fr-FR" : "en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    return tr(`Last checked ${date}`, `Dernière vérification le ${date}`);
+  }
 
   async function setLanguage(language: string) {
     try {
@@ -71,6 +105,45 @@
             {/each}
           </div>
         </div>
+        <div class="row">
+          <div class="label">
+            <p>{tr("Look for new versions", "Rechercher les nouvelles versions")}</p>
+            <p class="meta">
+              {tr(
+                "Once a day, asks GitHub for the latest version of spacetify and lets you know. Nothing is downloaded on its own.",
+                "Une fois par jour, demande à GitHub la dernière version de spacetify et te prévient. Rien n'est téléchargé tout seul.",
+              )}
+            </p>
+          </div>
+          <Toggle
+            checked={app.update?.enabled ?? true}
+            label={tr("Look for new versions", "Rechercher les nouvelles versions")}
+            onchange={setUpdateChecks}
+          />
+        </div>
+        {#if app.update?.enabled ?? true}
+          <div class="row">
+            <div class="label">
+              {#if app.update?.available}
+                <p>{tr(`spacetify ${app.update.available} is available`, `spacetify ${app.update.available} est disponible`)}</p>
+              {:else}
+                <p>{tr(`spacetify ${settings.version}`, `spacetify ${settings.version}`)}</p>
+              {/if}
+              <p class="meta">{checkedLabel(app.update?.checkedAt ?? null)}</p>
+            </div>
+            {#if app.update?.available}
+              <button class="btn primary" onclick={() => openUrl(app.update!.url).catch(showError)}
+                ><Download size={14} strokeWidth={1.5} />{tr("Download", "Télécharger")}</button
+              >
+            {:else}
+              <button class="btn" disabled={checking} onclick={checkNow}
+                ><RefreshCw size={14} strokeWidth={1.5} />{checking
+                  ? tr("Checking…", "Vérification…")
+                  : tr("Check now", "Vérifier maintenant")}</button
+              >
+            {/if}
+          </div>
+        {/if}
         <div class="row">
           <div class="label">
             <p>{tr("Mods and settings", "Mods et réglages")}</p>

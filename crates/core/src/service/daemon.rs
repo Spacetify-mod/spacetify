@@ -39,6 +39,7 @@ use crate::gallery::{self, Link};
 use crate::mods::ModKind;
 use crate::patcher::{self, Payload};
 use crate::spotify::{self, SpotifyInstall};
+use crate::update;
 use crate::{Error, Lang, Result};
 
 /// How long the interface must stay unchanged before it is touched.
@@ -150,6 +151,7 @@ pub fn run(settings: Settings) -> Result<()> {
     ];
 
     let new_port = start_gallery(&settings.dirs);
+    watch_for_updates(settings.dirs.clone());
     let host = SystemHost {
         paths: paths.clone(),
     };
@@ -241,6 +243,71 @@ fn start_gallery(dirs: &AppDirs) -> bool {
             tracing::warn!("no gallery: {err}");
             false
         }
+    }
+}
+
+/// Looks once a day for a new version of spacetify, on a thread of its own
+/// so a slow network never holds the repairs. See [`crate::update`].
+fn watch_for_updates(dirs: AppDirs) {
+    /// Not right at login, when the network may not be up yet.
+    const FIRST: Duration = Duration::from_secs(2 * 60);
+    /// How often to look whether a day has passed. The answer itself is
+    /// kept a day, also across restarts.
+    const EVERY: Duration = Duration::from_secs(60 * 60);
+    let started = std::thread::Builder::new()
+        .name("updates".into())
+        .spawn(move || {
+            std::thread::sleep(FIRST);
+            let paths = ServicePaths::new(&dirs);
+            loop {
+                match update::check_if_due(&paths, update::DAILY) {
+                    Ok(state) => notify_update(&dirs, &paths, &state),
+                    Err(err) => tracing::warn!("{err}"),
+                }
+                std::thread::sleep(EVERY);
+            }
+        });
+    if let Err(err) = started {
+        tracing::warn!("cannot look for updates: {err}");
+    }
+}
+
+/// One notification per new version, with a button to its download page.
+fn notify_update(dirs: &AppDirs, paths: &ServicePaths, state: &update::UpdateState) {
+    let Some(version) = state.available() else {
+        return;
+    };
+    if state.disabled || state.notified.as_deref() == Some(version) {
+        return;
+    }
+    let version = version.to_string();
+    let lang = Config::load(&dirs.config_file())
+        .ok()
+        .and_then(|config| config.language)
+        .and_then(|tag| Lang::parse(&tag))
+        .unwrap_or_else(Lang::detect);
+    let (title, body, button) = match lang {
+        Lang::En => (
+            format!("spacetify {version} is available"),
+            format!(
+                "You have version {}. Download the new one to get its fixes and new features.",
+                update::CURRENT
+            ),
+            "Download",
+        ),
+        Lang::Fr => (
+            format!("spacetify {version} est disponible"),
+            format!(
+                "Tu as la version {}. Télécharge la nouvelle pour avoir ses corrections et ses nouveautés.",
+                update::CURRENT
+            ),
+            "Télécharger",
+        ),
+    };
+    let page = state.page().to_string();
+    super::alert::show_with_button(&title, &body, button, move || update::open_page(&page));
+    if let Err(err) = update::change(paths, |state| state.notified = Some(version)) {
+        tracing::warn!("{err}");
     }
 }
 

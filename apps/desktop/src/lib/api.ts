@@ -147,6 +147,19 @@ export interface SettingsView {
   dataDir: string;
 }
 
+export interface UpdateView {
+  current: string;
+  /** The newer version, if there is one. */
+  available: string | null;
+  /** Its download page. */
+  url: string;
+  /** The user closed the banner for this version. */
+  dismissed: boolean;
+  enabled: boolean;
+  /** When GitHub last answered, in seconds since 1970. */
+  checkedAt: number | null;
+}
+
 export type InGallery = "no" | "same" | "older" | "newer";
 
 export interface Candidate {
@@ -203,6 +216,9 @@ export const api = {
   serviceCheck: () => invoke<void>("service_check"),
   getSettings: () => invoke<SettingsView>("get_settings"),
   setLanguage: (language: string) => invoke<void>("set_language", { language }),
+  updateStatus: (now: boolean) => invoke<UpdateView>("update_status", { now }),
+  setUpdateChecks: (enabled: boolean) => invoke<UpdateView>("set_update_checks", { enabled }),
+  dismissUpdate: (version: string) => invoke<UpdateView>("dismiss_update", { version }),
   spicetifyPlan: () => invoke<LeaveView>("spicetify_plan"),
   leaveSpicetify: () => invoke<Done>("leave_spicetify"),
   runCli: (line: string) => invoke<void>("run_cli", { line }),
