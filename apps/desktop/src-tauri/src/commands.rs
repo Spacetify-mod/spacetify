@@ -639,12 +639,29 @@ pub async fn repair_info(state: State<'_, Shared>, count: Option<usize>) -> Answ
 /// stopped it themselves. A failure is only logged: the Repair page shows the
 /// service as stopped, with its button to start it.
 pub(crate) fn start_service_if_wanted(state: &Shared) {
-    if service::is_running(&state.service) || service::stopped_by_user(&state.service) {
+    if service::stopped_by_user(&state.service) {
         return;
     }
-    let started = service::executable()
-        .and_then(|exe| service::start(&state.service, &exe, &state.service_args()));
-    if let Err(err) = started {
+    let exe = match service::executable() {
+        Ok(exe) => exe,
+        Err(err) => {
+            tracing::warn!("could not start the service: {err}");
+            return;
+        }
+    };
+    // Automatic repair starts with the computer by default, unless the user
+    // turned that off. The Windows installer does it too; this covers the
+    // macOS and Linux packages, which run nothing at install. Not for
+    // development builds, which would register a copy in `target`.
+    if !cfg!(debug_assertions)
+        && let Err(err) = service::autostart_by_default(&state.service, &exe, &state.service_args())
+    {
+        tracing::warn!("could not turn on the start with the computer: {err}");
+    }
+    if service::is_running(&state.service) {
+        return;
+    }
+    if let Err(err) = service::start(&state.service, &exe, &state.service_args()) {
         tracing::warn!("could not start the service: {err}");
     }
 }
@@ -698,6 +715,7 @@ pub async fn set_autostart(state: State<'_, Shared>, on: bool) -> Answer<Done> {
             autostart::enable(&exe, &state.service_args()).map_err(fail(lang))?;
             service::start(&state.service, &exe, &state.service_args()).map_err(fail(lang))?;
             service::set_stopped_by_user(&state.service, false).map_err(fail(lang))?;
+            service::set_autostart_off_by_user(&state.service, false).map_err(fail(lang))?;
             tr!(
                 lang,
                 "The service runs now and will start with Windows. It shows as “spacetify” in Task Manager > Startup apps.",
@@ -705,6 +723,8 @@ pub async fn set_autostart(state: State<'_, Shared>, on: bool) -> Answer<Done> {
             )
         } else {
             autostart::disable().map_err(fail(lang))?;
+            // Remembered, so neither the app nor a reinstall turns it back on.
+            service::set_autostart_off_by_user(&state.service, true).map_err(fail(lang))?;
             tr!(
                 lang,
                 "The service no longer starts with Windows.",

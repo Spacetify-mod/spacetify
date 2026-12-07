@@ -93,6 +93,11 @@ impl ServicePaths {
     pub fn stopped_by_user_file(&self) -> PathBuf {
         self.dir.join("stopped-by-user")
     }
+
+    /// Present while the user has turned off the start with the computer.
+    pub fn autostart_off_by_user_file(&self) -> PathBuf {
+        self.dir.join("autostart-off-by-user")
+    }
 }
 
 /// A message in both languages, so files written by the service read well
@@ -425,20 +430,46 @@ fn spawn_detached(exe: &Path, args: &[String]) -> io::Result<std::process::Child
 /// or the CLI). The app starts the service again when it opens, unless the
 /// user stopped it. A stop by the installer or the uninstaller is not one.
 pub fn set_stopped_by_user(paths: &ServicePaths, stopped: bool) -> Result<()> {
-    let file = paths.stopped_by_user_file();
-    if stopped {
-        fs::create_dir_all(&paths.dir).map_err(Error::io(&paths.dir))?;
-        fs::write(&file, b"stopped").map_err(Error::io(&file))
-    } else {
-        match fs::remove_file(&file) {
-            Err(err) if err.kind() != ErrorKind::NotFound => Err(Error::io(&file)(err)),
-            _ => Ok(()),
-        }
-    }
+    set_marker(paths, &paths.stopped_by_user_file(), stopped)
 }
 
 pub fn stopped_by_user(paths: &ServicePaths) -> bool {
     paths.stopped_by_user_file().is_file()
+}
+
+/// Remembers whether the user turned off the start with the computer (from
+/// the app, the CLI, or the Task Manager before an uninstall). Otherwise
+/// the start with the computer is on by default: the installer and the app
+/// turn it on, since automatic repair is what spacetify is for.
+pub fn set_autostart_off_by_user(paths: &ServicePaths, off: bool) -> Result<()> {
+    set_marker(paths, &paths.autostart_off_by_user_file(), off)
+}
+
+pub fn autostart_off_by_user(paths: &ServicePaths) -> bool {
+    paths.autostart_off_by_user_file().is_file()
+}
+
+/// Turns on the start with the computer for `exe`, unless it is already
+/// registered (on, or turned off in the system settings) or the user turned
+/// it off. Returns whether it was turned on.
+pub fn autostart_by_default(paths: &ServicePaths, exe: &Path, args: &[String]) -> Result<bool> {
+    if autostart_off_by_user(paths) || autostart::status()? != autostart::Autostart::Off {
+        return Ok(false);
+    }
+    autostart::enable(exe, args)?;
+    Ok(true)
+}
+
+fn set_marker(paths: &ServicePaths, file: &Path, present: bool) -> Result<()> {
+    if present {
+        fs::create_dir_all(&paths.dir).map_err(Error::io(&paths.dir))?;
+        fs::write(file, b"user").map_err(Error::io(file))
+    } else {
+        match fs::remove_file(file) {
+            Err(err) if err.kind() != ErrorKind::NotFound => Err(Error::io(file)(err)),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Asks the service to stop and waits for it. Returns whether one was running.

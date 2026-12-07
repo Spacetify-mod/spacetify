@@ -1062,8 +1062,8 @@ button.stg-name{text-decoration:underline;text-decoration-color:rgba(237,237,237
           ICONS.power,
           t("The gallery needs spacetify", "La galerie a besoin de spacetify"),
           t(
-            "spacetify's background service downloads and installs the mods. Open the spacetify app: it starts it again. Your installed themes and extensions still work.",
-            "C'est spacetify, en arrière-plan, qui télécharge et installe les mods. Ouvre l'appli spacetify : elle le remet en route. Tes thèmes et extensions déjà installés marchent toujours.",
+            "spacetify's background service downloads and installs the mods. Open the spacetify app: it starts it again (without the app, run “spacetify service start”). Your installed themes and extensions still work.",
+            "C'est spacetify, en arrière-plan, qui télécharge et installe les mods. Ouvre l'appli spacetify : elle le remet en route (sans l'appli, lance « spacetify service start »). Tes thèmes et extensions déjà installés marchent toujours.",
           ),
           true,
         ),

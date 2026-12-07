@@ -76,8 +76,10 @@ checks it against the SHA-256 published with it, then opens it. Or download
 
 It installs for your user only, without admin rights: the app, the
 `spacetify` command (added to your `Path`, so it works in any new terminal)
-and the background service. The app sits in the notification area; closing
-its window does not stop the automatic repair. Uninstall it from *Settings >
+and the background service, which starts with Windows from then on (turn
+that off on the app's *Auto repair* page; your choice is kept, even if you
+reinstall). The app sits in the notification area; closing its window does
+not stop the automatic repair. Uninstall it from *Settings >
 Apps*: it offers to put Spotify back first, and keeps your mods and backups.
 
 ### macOS
@@ -406,7 +408,9 @@ Uninstalling removes them all.
 
 The macOS and Linux packages add nothing beyond their own files (listed
 under *Install*): no step runs at install or uninstall, which is why
-`spacetify restore` and `spacetify service disable` come first.
+`spacetify restore` and `spacetify service disable` come first. The app
+turns on the service's start with the computer the first time it opens,
+unless you turned it off before.
 
 To remove spacetify completely: uninstall the app (or run `spacetify restore`,
 then `spacetify service disable`), then delete the folders above.

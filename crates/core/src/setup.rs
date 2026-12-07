@@ -257,7 +257,19 @@ mod platform {
                 // installed copy, but leave it off.
                 autostart::retarget(&exe, &[])?;
             }
-            Autostart::DisabledBySystem { .. } | Autostart::Off => {}
+            Autostart::DisabledBySystem { .. } => {}
+            Autostart::Off => {
+                // A first install: automatic repair is on by default, unless
+                // the user turned it off before.
+                if service::autostart_by_default(paths, &exe, &[])? {
+                    service::start(paths, &exe, &[])?;
+                    steps.push(tr!(
+                        lang,
+                        "Automatic repair turned on: it starts with Windows.",
+                        "Réparation automatique activée : elle démarre avec Windows."
+                    ));
+                }
+            }
         }
         Ok(steps)
     }
@@ -278,6 +290,10 @@ mod platform {
         if ours && on {
             // In case this is a reinstall, so the next install turns it back on.
             super::leave_reinstall_note(paths);
+        }
+        if ours && !on {
+            // Turned off in the Task Manager: a reinstall keeps it off.
+            service::set_autostart_off_by_user(paths, true)?;
         }
         if ours {
             autostart::disable()?;
