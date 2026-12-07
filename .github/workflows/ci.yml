@@ -13,7 +13,10 @@ env:
 jobs:
   check:
     name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # GitHub's Apple Silicon Macs are often too busy to take a job at all,
+    # so the macOS checks run on its Intel Macs. The job keeps the name
+    # macos-latest, which the rules of main require.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +242,8 @@ jobs:
   # account, so macOS asks for "Open Anyway" the first time.
   installer-macos:
     name: macOS installer
-    runs-on: macos-latest
+    # On an Intel Mac, like the checks: the .dmg is universal all the same.
+    runs-on: macos-15-intel
     needs: check
     steps:
       - uses: actions/checkout@v7
