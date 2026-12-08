@@ -184,11 +184,9 @@ jobs:
       - name: Collect the files
         shell: pwsh
         run: |
+          # Only the installer: the programs are inside it.
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item target/release/bundle/setup/*.exe out/
-          foreach ($name in 'spacetify-app.exe', 'spacetify.exe', 'spacetify-service.exe') {
-            Copy-Item "target/setup-payload/$name" out/
-          }
 
       - name: Upload the installer to sign
         if: env.SIGN == 'true'

@@ -1,7 +1,8 @@
 // Development only: lets `npm run dev:setup` show the installer in a normal
 // browser. The address picks what happens: `?s=` followed by
 //   fresh (default), older, same, newer, unknown, uninstall, running,
-//   diskfull, blocked, inuse, other, partial, restorefail
+//   diskfull, blocked, inuse, other, partial, restorefail, auto (started by
+//   the app's Update button, with the app still open)
 // and `&lang=en` for English. Never part of the built installer.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -11,11 +12,13 @@ export function installMock() {
   const scenario = params.get("s") ?? "fresh";
   const lang = params.get("lang") === "en" ? "en" : "fr";
   const uninstaller = scenario === "uninstall" || scenario === "restorefail";
-  let programs = scenario === "running" ? ["app", "terminal"] : [];
+  let programs = scenario === "running" ? ["app", "terminal"] : scenario === "auto" ? ["app"] : [];
   let tries = 0;
 
   const relation =
-    scenario === "older" || scenario === "newer" || scenario === "same" || scenario === "unknown"
+    scenario === "auto"
+      ? "older"
+      : scenario === "older" || scenario === "newer" || scenario === "same" || scenario === "unknown"
       ? scenario
       : "fresh";
   const installedVersion =
@@ -109,6 +112,7 @@ export function installMock() {
             version: "0.4.0",
             installedVersion,
             relation: uninstaller ? "same" : relation,
+            auto: scenario === "auto",
             dir: "C:\\Users\\me\\AppData\\Local\\spacetify",
           };
         case "running":

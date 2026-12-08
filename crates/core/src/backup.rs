@@ -280,7 +280,7 @@ fn tmp_path(target: &Path) -> PathBuf {
     target.with_file_name(format!("{name}.{APP_NAME}-tmp"))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes
         .iter()

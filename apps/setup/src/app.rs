@@ -40,6 +40,7 @@ enum Relation {
 
 struct Setup {
     mode: Mode,
+    auto: bool,
     dir: PathBuf,
     installed: Option<Installed>,
     lang: Lang,
@@ -59,6 +60,9 @@ struct Context {
     installed_version: Option<String>,
     relation: Relation,
     dir: String,
+    /// Started by the app's *Update* button (`--update`): the window goes
+    /// on without asking, then opens the new version.
+    auto: bool,
 }
 
 impl Setup {
@@ -147,6 +151,7 @@ fn context(setup: State<'_, Setup>) -> Context {
             .and_then(|installed| installed.version.clone()),
         relation: setup.relation(),
         dir: setup.dir.display().to_string(),
+        auto: setup.auto && setup.relation() == Relation::Older,
     }
 }
 
@@ -328,6 +333,7 @@ pub fn run() {
     };
     let setup = Setup {
         mode,
+        auto: mode == Mode::Install && args.iter().any(|arg| arg == "--update"),
         dir,
         installed,
         lang,

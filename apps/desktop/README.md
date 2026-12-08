@@ -79,7 +79,7 @@ failed after the files were copied (it can be run again). It also repairs,
 updates and uninstalls. To see every screen in a browser:
 
 ```sh
-npm run dev:setup    # then open http://localhost:1421/?s=update
+npm run dev:setup    # then open http://localhost:1421/?s=update (or ?s=auto)
 ```
 
 with `?s=` one of `fresh`, `older`, `same`, `newer`, `uninstall`,
@@ -171,14 +171,19 @@ two artifact configurations, `programs` and `installer`, whose XML is in
 
 ## New versions
 
-The app does not update itself. Once a day the background service asks
-GitHub for the latest release (`crates/core/src/update.rs`) and shows a
-notification when it is newer; the window asks too when it opens, and shows
-a banner. Both open the release page, where the user downloads the new
-installer, which replaces the old copy. The answer and the user's choices
-(checks off, banner closed for a version) are in
+Once a day the background service asks GitHub for the latest release
+(`crates/core/src/update.rs`) and shows a notification when it is newer; the
+window asks too when it opens, and shows a banner. The answer and the user's
+choices (checks off, banner closed for a version) are in
 `<data>/service/update.json`.
 
-One-click updates (download, check, install) wait for signed releases: a
-program that downloads and runs another, unsigned one is what antivirus
-software watches for.
+On Windows, when the app runs from the installed folder (its
+`uninstall.exe` next to it), *Update* updates in one click
+(`src-tauri/src/updates.rs`): it downloads
+`spacetify_<version>_x64-setup.exe` and `SHA256SUMS-windows.txt` from the
+release (the addresses are built from the version, never taken from
+GitHub's answer), checks the installer's SHA-256 and runs it with
+`--update`. The installer then goes on without asking: it closes the app,
+updates, and opens the new version. The notification's button opens the app
+with `--page update`, which starts the same. Elsewhere, and for a copy run
+from another folder, the button opens the release page.

@@ -1,6 +1,7 @@
 // Development only: lets `npm run dev` show the window in a normal browser,
 // with sample data instead of the Rust side. Never part of the built app
 // (see `main.ts`). Handy to work on the look without touching Spotify.
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 const midnight = {
@@ -152,13 +153,21 @@ export function installMock() {
       case "set_update_checks":
       case "dismiss_update":
         return {
-          current: "0.4.0",
-          available: "0.6.0",
+          current: "0.6.0",
+          available: "0.6.1",
           url: "https://github.com/spacetify-mod/spacetify/releases/latest",
           dismissed: cmd === "dismiss_update",
           enabled: cmd === "set_update_checks" ? !!(args as { enabled?: boolean })?.enabled : true,
           checkedAt: Math.floor(now / 1000) - 3600,
+          installable: true,
         };
+      case "install_update":
+        // The download stops at 45 % here: the window stays on its progress.
+        for (let received = 0; received <= 10_350_000; received += 1_150_000) {
+          await emit("update-progress", { received, total: 23_004_672 });
+          await new Promise((done) => setTimeout(done, 150));
+        }
+        return new Promise(() => {});
       case "leave_spicetify":
         return {
           message: "Tu as quitté Spicetify. Tes mods ne disparaissent plus après les mises à jour de Spotify.",
@@ -167,5 +176,5 @@ export function installMock() {
       default:
         return null;
     }
-  });
+  }, { shouldMockEvents: true });
 }

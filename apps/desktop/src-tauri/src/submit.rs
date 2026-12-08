@@ -34,11 +34,12 @@ async fn blocking<T: Send + 'static>(
 pub struct StartPage(pub Mutex<Option<String>>);
 
 impl StartPage {
-    /// `--page <name>` in `args`, for the pages that may be asked for.
+    /// `--page <name>` in `args`, for the pages and actions that may be asked for.
     pub fn from_args(args: &[String]) -> Option<String> {
         let at = args.iter().position(|a| a == "--page")?;
         let page = args.get(at + 1)?;
-        (page == "submit").then(|| page.clone())
+        // "update": the notification of a new version, on Windows.
+        matches!(page.as_str(), "submit" | "update").then(|| page.clone())
     }
 }
 
