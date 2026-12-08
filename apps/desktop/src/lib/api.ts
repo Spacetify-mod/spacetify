@@ -158,6 +158,13 @@ export interface UpdateView {
   enabled: boolean;
   /** When GitHub last answered, in seconds since 1970. */
   checkedAt: number | null;
+  /** The app can update itself (Windows, installed copy). */
+  installable: boolean;
+}
+
+export interface DownloadProgress {
+  received: number;
+  total: number | null;
 }
 
 export type InGallery = "no" | "same" | "older" | "newer";
@@ -219,6 +226,7 @@ export const api = {
   updateStatus: (now: boolean) => invoke<UpdateView>("update_status", { now }),
   setUpdateChecks: (enabled: boolean) => invoke<UpdateView>("set_update_checks", { enabled }),
   dismissUpdate: (version: string) => invoke<UpdateView>("dismiss_update", { version }),
+  installUpdate: () => invoke<void>("install_update"),
   spicetifyPlan: () => invoke<LeaveView>("spicetify_plan"),
   leaveSpicetify: () => invoke<Done>("leave_spicetify"),
   runCli: (line: string) => invoke<void>("run_cli", { line }),
@@ -237,6 +245,8 @@ export const events = {
     listen<"apply" | "restore">("tray-action", (e) => handler(e.payload)),
   terminalLine: (handler: (line: { stream: "out" | "err"; text: string }) => void) =>
     listen<{ stream: "out" | "err"; text: string }>("terminal-line", (e) => handler(e.payload)),
+  updateProgress: (handler: (progress: DownloadProgress) => void): Promise<UnlistenFn> =>
+    listen<DownloadProgress>("update-progress", (e) => handler(e.payload)),
   openPage: (handler: (page: string) => void): Promise<UnlistenFn> =>
     listen<string>("open-page", (e) => handler(e.payload)),
   terminalExit: (handler: (exit: { code: number | null }) => void) =>

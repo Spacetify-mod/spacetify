@@ -81,6 +81,7 @@ pub fn run() {
             updates::update_status,
             updates::set_update_checks,
             updates::dismiss_update,
+            updates::install_update,
         ])
         .build(tauri::generate_context!());
 

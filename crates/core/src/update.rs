@@ -4,18 +4,21 @@
 //! spacetify (one small request to `api.github.com`, nothing about the
 //! computer is sent) and shows a notification when it is newer than the
 //! running version. The app reads the same answer to show a banner. Nothing
-//! is downloaded: the notification and the banner open the release page,
-//! where the user downloads the installer.
+//! is downloaded on its own. On Windows, the app's *Update* button downloads
+//! the new installer from the release, checks its SHA-256 against the
+//! release's `SHA256SUMS-windows.txt` and runs it ([`download_installer`]);
+//! elsewhere, the banner opens the release page.
 //!
 //! What was found is kept in `<data>/service/update.json`, shared by the app
 //! and the service, with the user's choice to turn the checks off.
 
-use std::fs;
-use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::Result;
 use crate::backup::write_atomic;
@@ -34,6 +37,15 @@ pub const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 pub const APP_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_ANSWER: u64 = 1024 * 1024;
+/// Where the files of each release are, by tag. Only this address is used:
+/// nothing from GitHub's answer picks what is downloaded.
+const DOWNLOADS: &str = "https://github.com/spacetify-mod/spacetify/releases/download";
+/// The list of SHA-256 of the Windows files, in every release.
+const WINDOWS_SUMS: &str = "SHA256SUMS-windows.txt";
+/// A larger installer is refused (the 0.6.0 one is 22 MB).
+const MAX_INSTALLER: u64 = 300 * 1024 * 1024;
+/// The installer may take a while on a slow line; each read may not.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// Contents of `update.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +199,115 @@ pub fn parse_release(body: &[u8]) -> std::result::Result<Release, String> {
     Ok(Release { version, url })
 }
 
+/// The Windows installer's name in the release of `version`.
+pub fn installer_name(version: &str) -> String {
+    format!("spacetify_{version}_x64-setup.exe")
+}
+
+/// The SHA-256 of `name` in a `sha256sum` list (`<hash>  <name>` per line).
+pub fn expected_sha256(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hash, file) = line.trim().split_once(char::is_whitespace)?;
+        let file = file.trim_start().trim_start_matches('*');
+        let valid = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        (valid && file == name).then(|| hash.to_ascii_lowercase())
+    })
+}
+
+fn download_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .user_agent(concat!("spacetify/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// Downloads the Windows installer of `version` into `dir` and checks it
+/// against the SHA-256 the release lists. `progress` hears the bytes
+/// received so far and the total, when known. Returns the installer's path;
+/// a file that does not match is deleted and never returned.
+pub fn download_installer(
+    version: &str,
+    dir: &Path,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> std::result::Result<PathBuf, String> {
+    // Also keeps the version from reaching into the address or the path.
+    semver::Version::parse(version).map_err(|err| format!("{version}: {err}"))?;
+    let name = installer_name(version);
+    let base = format!("{DOWNLOADS}/v{version}");
+
+    let mut sums = download_agent(TIMEOUT)
+        .get(&format!("{base}/{WINDOWS_SUMS}"))
+        .call()
+        .map_err(|err| format!("{WINDOWS_SUMS}: {err}"))?;
+    let sums = sums
+        .body_mut()
+        .with_config()
+        .limit(MAX_ANSWER)
+        .read_to_string()
+        .map_err(|err| format!("{WINDOWS_SUMS}: {err}"))?;
+    let expected =
+        expected_sha256(&sums, &name).ok_or_else(|| format!("{name} is not in {WINDOWS_SUMS}"))?;
+
+    fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let path = dir.join(&name);
+    let partial = dir.join(format!("{name}.part"));
+    let result = (|| {
+        let mut response = download_agent(DOWNLOAD_TIMEOUT)
+            .get(&format!("{base}/{name}"))
+            .call()
+            .map_err(|err| format!("{name}: {err}"))?;
+        let total = response
+            .body()
+            .content_length()
+            .filter(|&length| length > 0);
+        if total.is_some_and(|total| total > MAX_INSTALLER) {
+            return Err(format!("{name} is too large"));
+        }
+        let mut reader = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_INSTALLER)
+            .reader();
+        let mut file =
+            File::create(&partial).map_err(|err| format!("{}: {err}", partial.display()))?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0; 64 * 1024];
+        let mut received = 0u64;
+        progress(0, total);
+        loop {
+            let read = reader
+                .read(&mut buf)
+                .map_err(|err| format!("{name}: {err}"))?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buf[..read]);
+            file.write_all(&buf[..read])
+                .map_err(|err| format!("{}: {err}", partial.display()))?;
+            received += read as u64;
+            progress(received, total);
+        }
+        file.sync_all()
+            .map_err(|err| format!("{}: {err}", partial.display()))?;
+        drop(file);
+        let found = crate::backup::hex(&hasher.finalize());
+        if found != expected {
+            return Err(format!(
+                "{name} does not match the release (SHA-256 {found}, expected {expected})"
+            ));
+        }
+        fs::rename(&partial, &path).map_err(|err| format!("{}: {err}", path.display()))
+    })();
+    match result {
+        Ok(()) => Ok(path),
+        Err(err) => {
+            let _ = fs::remove_file(&partial);
+            Err(err)
+        }
+    }
+}
+
 /// True when `latest` is a later version than `current`.
 pub fn is_newer(current: &str, latest: &str) -> bool {
     let parse = |text: &str| semver::Version::parse(text.trim().trim_start_matches('v')).ok();
@@ -259,6 +380,66 @@ mod tests {
         let body = br#"{"tag_name":"v0.7.0","html_url":"https://evil.example/"}"#;
         assert_eq!(parse_release(body).unwrap().url, RELEASES_PAGE);
         assert!(parse_release(br#"{"tag_name":"latest"}"#).is_err());
+    }
+
+    #[test]
+    fn reads_the_sha256_list() {
+        let hash = "2719c44bded26190ab36038ef4968d085c46ddc704cf518edd575fce74aecb20";
+        let sums = format!(
+            "{}  spacetify-app.exe\r\n{hash}  spacetify_0.6.0_x64-setup.exe\r\n",
+            "a".repeat(64)
+        );
+        assert_eq!(installer_name("0.6.0"), "spacetify_0.6.0_x64-setup.exe");
+        assert_eq!(
+            expected_sha256(&sums, "spacetify_0.6.0_x64-setup.exe").as_deref(),
+            Some(hash)
+        );
+        // `sha256sum -b` writes a star before the name.
+        let binary = format!("{}  *spacetify_0.6.0_x64-setup.exe", hash.to_uppercase());
+        assert_eq!(
+            expected_sha256(&binary, "spacetify_0.6.0_x64-setup.exe").as_deref(),
+            Some(hash)
+        );
+        assert_eq!(
+            expected_sha256(&sums, "spacetify_0.6.1_x64-setup.exe"),
+            None
+        );
+        assert_eq!(
+            expected_sha256(
+                "short  spacetify_0.6.0_x64-setup.exe",
+                "spacetify_0.6.0_x64-setup.exe"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn downloads_only_real_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        // Refused before any request.
+        assert!(download_installer("../../evil", dir.path(), |_, _| {}).is_err());
+        assert!(download_installer("latest", dir.path(), |_, _| {}).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// Downloads a real installer from GitHub (about 22 MB); never runs it.
+    /// `cargo test -p spacetify-core -- --ignored downloads_a_real_installer`
+    #[test]
+    #[ignore = "uses the network"]
+    fn downloads_a_real_installer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut calls = 0;
+        let path = download_installer("0.6.0", dir.path(), |_, _| calls += 1).unwrap();
+        assert_eq!(path, dir.path().join("spacetify_0.6.0_x64-setup.exe"));
+        assert!(calls > 1);
+        assert_eq!(
+            crate::backup::sha256_file(&path).unwrap(),
+            "2719c44bded26190ab36038ef4968d085c46ddc704cf518edd575fce74aecb20"
+        );
+        // A version with no release: nothing is left behind.
+        let empty = tempfile::tempdir().unwrap();
+        assert!(download_installer("0.0.1", empty.path(), |_, _| {}).is_err());
+        assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
     }
 
     #[test]

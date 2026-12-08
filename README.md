@@ -136,11 +136,17 @@ still runs as your user, without admin rights. To uninstall, first run
 ### Updates
 
 When a new version of spacetify is out, the app shows a banner and the
-background service a notification, with a button to its download page. They
-ask GitHub once a day (see the [privacy policy](#privacy-policy)) and can be
-turned off in the app's *Settings*. Nothing is downloaded or installed on its
-own: run the new installer (or the one-line command again), which replaces
-the old version and keeps your mods, settings and backups.
+background service a notification. They ask GitHub once a day (see the
+[privacy policy](#privacy-policy)) and can be turned off in the app's
+*Settings*. Nothing is downloaded or installed until you click.
+
+- **Windows:** click *Update*. The app downloads the new installer from the
+  release, checks it against the SHA-256 published with it, and runs it: the
+  installer puts the new version in place and opens it again, in a few
+  seconds. Your mods, settings and backups stay.
+- **macOS and Linux:** the button opens the release page. Install the new
+  version as the first one (or run the one-line command again); your mods,
+  settings and backups stay.
 
 ### From source
 
@@ -161,7 +167,8 @@ The two programs must sit in the same folder (`cargo install` puts both in
 
 The desktop app has a tab for each part: Home (state of Spotify, Apply and
 Restore), Themes, Extensions (with their settings), Compatibility, Automatic
-repair, a Terminal that runs the commands below, and Settings. Everything is
+repair, Submit (to send your own mod to the gallery), a Terminal that runs
+the commands below, and Settings. Everything is
 also available from a terminal.
 
 Run `spacetify` on its own to open the interactive menu (arrow keys, Enter,
@@ -551,7 +558,9 @@ connects to the internet only:
 - once a day, to ask GitHub's API for the number of the latest version of
   spacetify (`api.github.com/repos/spacetify-mod/spacetify/releases/latest`).
   Like any website, GitHub sees your IP address; nothing else is sent. Turn
-  it off in the app's *Settings*.
+  it off in the app's *Settings*;
+- when you click *Update* (Windows), to download the new installer and its
+  list of SHA-256 from that release on GitHub.
 
 There is no account, no statistics and no tracking. Nothing is
 ever uploaded: to submit a mod, the app opens GitHub's form in your browser,

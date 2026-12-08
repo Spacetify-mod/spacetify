@@ -131,6 +131,11 @@
         switch (outcome.result) {
           case "done":
             screen = op.kind === "uninstall" ? "uninstalled" : "done";
+            // Started by the app's Update button: the new version opens.
+            if (ctx?.auto && op.kind === "update") {
+              openApp = true;
+              setTimeout(finish, 1500);
+            }
             break;
           case "partial":
             failed = outcome.failed;
@@ -161,6 +166,7 @@
       root.lang = context.lang;
       ctx = context;
       screen = firstScreen(context);
+      if (context.auto && screen === "update") begin({ kind: "update" });
     })();
 
     return () => {
@@ -175,6 +181,10 @@
     op = next;
     closeFailed = false;
     programs = await api.running();
+    // The app asked for the update: it expects to be closed, without a question.
+    if (programs.length > 0 && ctx?.auto && (await api.closeRunning())) {
+      programs = [];
+    }
     if (programs.length > 0) {
       screen = "running";
       return;

@@ -53,7 +53,9 @@ cd apps/desktop && npm run check
   fetched when they click *Install*, every file checked against its SHA-256,
   then validated like any mod. The only other request is the daily look for
   a new version (`crates/core/src/update.rs`): one call to GitHub's API,
-  which can be turned off, and which never downloads the update itself.
+  which can be turned off. The update itself is downloaded only when the
+  user clicks *Update* (Windows), from the release on GitHub, and run only
+  if its SHA-256 matches the release's `SHA256SUMS-windows.txt`.
   Nothing else goes to the internet. The
   gallery's local server (`crates/core/src/gallery/server.rs`) listens on
   `127.0.0.1` only and answers Spotify's interface only, with its secret.

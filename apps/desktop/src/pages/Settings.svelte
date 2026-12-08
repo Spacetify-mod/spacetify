@@ -5,7 +5,7 @@
   import { api, type SettingsView } from "../lib/api";
   import Logo from "../lib/Logo.svelte";
   import Toggle from "../lib/Toggle.svelte";
-  import { app, refreshOverview, refreshUpdate, showError, toast, tr } from "../lib/state.svelte";
+  import { app, installUpdate, refreshOverview, refreshUpdate, showError, toast, tr } from "../lib/state.svelte";
 
   const REPO = "https://github.com/spacetify-mod/spacetify";
   let settings = $state<SettingsView | null>(null);
@@ -131,7 +131,13 @@
               {/if}
               <p class="meta">{checkedLabel(app.update?.checkedAt ?? null)}</p>
             </div>
-            {#if app.update?.available}
+            {#if app.update?.available && app.update.installable}
+              <button class="btn primary" disabled={app.updating != null} onclick={installUpdate}
+                ><Download size={14} strokeWidth={1.5} />{app.updating
+                  ? tr("Updating…", "Mise à jour…")
+                  : tr("Update", "Mettre à jour")}</button
+              >
+            {:else if app.update?.available}
               <button class="btn primary" onclick={() => openUrl(app.update!.url).catch(showError)}
                 ><Download size={14} strokeWidth={1.5} />{tr("Download", "Télécharger")}</button
               >

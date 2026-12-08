@@ -12,6 +12,8 @@ export interface Context {
   installedVersion: string | null;
   relation: Relation;
   dir: string;
+  /** Started by the app's Update button: goes on without asking. */
+  auto: boolean;
 }
 
 export type Program = "app" | "terminal";

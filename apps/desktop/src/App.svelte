@@ -6,7 +6,16 @@
   import Logo from "./lib/Logo.svelte";
   import WindowControls from "./lib/WindowControls.svelte";
   import Overlays from "./lib/Overlays.svelte";
-  import { app, refreshOverview, refreshUpdate, runAction, showError, tr, type Page } from "./lib/state.svelte";
+  import {
+    app,
+    installUpdate,
+    refreshOverview,
+    refreshUpdate,
+    runAction,
+    showError,
+    tr,
+    type Page,
+  } from "./lib/state.svelte";
   import Home from "./pages/Home.svelte";
   import Themes from "./pages/Themes.svelte";
   import Extensions from "./pages/Extensions.svelte";
@@ -27,10 +36,21 @@
   ];
 
   let ready = $state(false);
-  // A newer spacetify, unless its banner was closed.
+  // A newer spacetify, unless its banner was closed (it stays while it installs).
   const update = $derived(
-    app.update?.enabled && app.update.available && !app.update.dismissed ? app.update : null,
+    app.update?.enabled && app.update.available && (!app.update.dismissed || app.updating)
+      ? app.update
+      : null,
   );
+  const updatePercent = $derived(
+    app.updating?.share == null ? null : Math.round(app.updating.share * 100),
+  );
+
+  /** The notification of a new version asked for the update. */
+  async function updateFromNotification() {
+    await refreshUpdate(true);
+    if (app.update?.available && app.update.installable) await installUpdate();
+  }
 
   async function closeUpdate() {
     if (!update?.available) return;
@@ -64,6 +84,7 @@
       // The gallery in Spotify asks for the "Submit" page.
       events.openPage((page) => {
         if (page === "submit") app.page = "submit";
+        if (page === "update") updateFromNotification();
       }),
     ];
     (async () => {
@@ -74,7 +95,9 @@
       }
       document.documentElement.lang = app.lang;
       try {
-        if ((await api.takeStartPage()) === "submit") app.page = "submit";
+        const start = await api.takeStartPage();
+        if (start === "submit") app.page = "submit";
+        if (start === "update") updateFromNotification();
       } catch {
         // The home page, then.
       }
@@ -133,16 +156,41 @@
   {#if update}
     <div class="update" role="status">
       <Download size={15} strokeWidth={1.75} />
-      <p>
-        {tr(`spacetify ${update.available} is available.`, `spacetify ${update.available} est disponible.`)}
-        <span class="meta">{tr(`You have ${update.current}.`, `Tu as la ${update.current}.`)}</span>
-      </p>
-      <button class="btn primary small" onclick={() => openUrl(update.url).catch(showError)}
-        >{tr("Download", "Télécharger")}</button
-      >
-      <button class="close" aria-label={tr("Later", "Plus tard")} title={tr("Later", "Plus tard")} onclick={closeUpdate}>
-        <X size={14} strokeWidth={1.75} />
-      </button>
+      {#if app.updating}
+        <p>
+          {#if app.updating.installing}
+            {tr(`Installing spacetify ${update.available}…`, `Installation de spacetify ${update.available}…`)}
+          {:else}
+            {tr(`Downloading spacetify ${update.available}…`, `Téléchargement de spacetify ${update.available}…`)}
+            {#if updatePercent != null}<span class="meta">{updatePercent} %</span>{/if}
+          {/if}
+        </p>
+        <div
+          class="bar"
+          class:waiting={updatePercent == null && !app.updating.installing}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={updatePercent ?? undefined}
+        >
+          <span style:width={app.updating.installing ? "100%" : `${updatePercent ?? 30}%`}></span>
+        </div>
+      {:else}
+        <p>
+          {tr(`spacetify ${update.available} is available.`, `spacetify ${update.available} est disponible.`)}
+          <span class="meta">{tr(`You have ${update.current}.`, `Tu as la ${update.current}.`)}</span>
+        </p>
+        {#if update.installable}
+          <button class="btn primary small" onclick={installUpdate}>{tr("Update", "Mettre à jour")}</button>
+        {:else}
+          <button class="btn primary small" onclick={() => openUrl(update.url).catch(showError)}
+            >{tr("Download", "Télécharger")}</button
+          >
+        {/if}
+        <button class="close" aria-label={tr("Later", "Plus tard")} title={tr("Later", "Plus tard")} onclick={closeUpdate}>
+          <X size={14} strokeWidth={1.75} />
+        </button>
+      {/if}
     </div>
   {/if}
 
@@ -276,6 +324,39 @@
   }
   .update .small {
     height: 28px;
+  }
+  .update .bar {
+    position: relative;
+    flex: none;
+    width: 160px;
+    height: 4px;
+    margin-right: 8px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .update .bar span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .update .bar.waiting span {
+    animation: update-wait 1.2s ease-in-out infinite;
+  }
+  @keyframes update-wait {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update .bar.waiting span {
+      animation: none;
+    }
   }
   .update .close {
     display: flex;

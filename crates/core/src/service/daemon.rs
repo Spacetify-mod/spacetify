@@ -273,6 +273,18 @@ fn watch_for_updates(dirs: AppDirs) {
 }
 
 /// One notification per new version, with a button to its download page.
+/// The installed app next to this service, on Windows only: the copy the
+/// installer put in place can update itself.
+fn installed_app() -> Option<std::path::PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let app = dir.join(format!("spacetify-app{}", std::env::consts::EXE_SUFFIX));
+    (app.is_file() && dir.join("uninstall.exe").is_file()).then_some(app)
+}
+
 fn notify_update(dirs: &AppDirs, paths: &ServicePaths, state: &update::UpdateState) {
     let Some(version) = state.available() else {
         return;
@@ -286,8 +298,26 @@ fn notify_update(dirs: &AppDirs, paths: &ServicePaths, state: &update::UpdateSta
         .and_then(|config| config.language)
         .and_then(|tag| Lang::parse(&tag))
         .unwrap_or_else(Lang::detect);
-    let (title, body, button) = match lang {
-        Lang::En => (
+    // Installed on Windows: the button opens the app, which updates itself.
+    let app = installed_app();
+    let (title, body, button) = match (lang, app.is_some()) {
+        (Lang::En, true) => (
+            format!("spacetify {version} is available"),
+            format!(
+                "You have version {}. Update to get its fixes and new features: it takes a few seconds.",
+                update::CURRENT
+            ),
+            "Update",
+        ),
+        (Lang::Fr, true) => (
+            format!("spacetify {version} est disponible"),
+            format!(
+                "Tu as la version {}. Mets à jour pour avoir ses corrections et ses nouveautés : ça prend quelques secondes.",
+                update::CURRENT
+            ),
+            "Mettre à jour",
+        ),
+        (Lang::En, false) => (
             format!("spacetify {version} is available"),
             format!(
                 "You have version {}. Download the new one to get its fixes and new features.",
@@ -295,7 +325,7 @@ fn notify_update(dirs: &AppDirs, paths: &ServicePaths, state: &update::UpdateSta
             ),
             "Download",
         ),
-        Lang::Fr => (
+        (Lang::Fr, false) => (
             format!("spacetify {version} est disponible"),
             format!(
                 "Tu as la version {}. Télécharge la nouvelle pour avoir ses corrections et ses nouveautés.",
@@ -305,7 +335,18 @@ fn notify_update(dirs: &AppDirs, paths: &ServicePaths, state: &update::UpdateSta
         ),
     };
     let page = state.page().to_string();
-    super::alert::show_with_button(&title, &body, button, move || update::open_page(&page));
+    super::alert::show_with_button(&title, &body, button, move || match &app {
+        Some(app) => {
+            if let Err(err) = std::process::Command::new(app)
+                .args(["--page", "update"])
+                .spawn()
+            {
+                tracing::warn!("{}: {err}", app.display());
+                update::open_page(&page);
+            }
+        }
+        None => update::open_page(&page),
+    });
     if let Err(err) = update::change(paths, |state| state.notified = Some(version)) {
         tracing::warn!("{err}");
     }

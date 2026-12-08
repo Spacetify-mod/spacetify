@@ -1,6 +1,6 @@
 // Shared state of the window: language, the latest overview, the long
 // operation in progress, messages and the confirmation dialog.
-import { api, failureMessage, isFailure, type Overview, type UpdateView } from "./api";
+import { api, events, failureMessage, isFailure, type Overview, type UpdateView } from "./api";
 
 export const app = $state({
   lang: "en" as "en" | "fr",
@@ -10,6 +10,9 @@ export const app = $state({
   page: "home" as Page,
   /** A newer spacetify, as GitHub last told. */
   update: null as UpdateView | null,
+  /** The update being downloaded (share from 0 to 1, null while the size is
+   *  unknown), then installed. */
+  updating: null as { share: number | null; installing: boolean } | null,
 });
 
 /** Looks for a newer spacetify. `now` asks GitHub at once, otherwise only
@@ -19,6 +22,26 @@ export async function refreshUpdate(now = false) {
     app.update = await api.updateStatus(now);
   } catch (error) {
     if (now) showError(error);
+  }
+}
+
+/** Downloads the new version, checks it and runs its installer, which
+ *  closes this window and opens the new version (Windows). */
+export async function installUpdate() {
+  if (app.updating) return;
+  app.updating = { share: null, installing: false };
+  const stop = await events.updateProgress(({ received, total }) => {
+    if (!app.updating) return;
+    app.updating.share = total ? Math.min(received / total, 1) : null;
+  });
+  try {
+    await api.installUpdate();
+    app.updating = { share: 1, installing: true };
+  } catch (error) {
+    app.updating = null;
+    showError(error);
+  } finally {
+    stop();
   }
 }
 

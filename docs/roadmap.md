@@ -77,14 +77,16 @@ is no server of our own to run or secure.
 
 - **Telling about new versions (done).** Once a day the background service
   asks GitHub for the latest release and shows a notification when it is
-  newer; the app shows a banner. Both open the release page: nothing is
-  downloaded on its own. It can be turned off in the app's *Settings*.
+  newer; the app shows a banner. Nothing is downloaded on its own. It can be
+  turned off in the app's *Settings*.
+- **Updates in one click on Windows (done).** *Update* downloads the new
+  installer from the release, checks its SHA-256 against the release's list
+  and runs it; the installer updates and opens the new version. On macOS
+  and Linux, the button still opens the release page.
 - **Code signing.** The SignPath Foundation signs open-source programs for
   free, but only for projects that already publish releases. The CI is
   ready (`.github/workflows/ci.yml`, `.signpath/`): once the project is
   accepted, two repository secrets turn signing on for every release, and
   Windows stops warning about the installer.
-- **Updates in one click.** Once releases are signed, the app's *Download*
-  button can download the new installer itself, check its SHA-256 and
-  signature, and run it. Not before: a program that downloads and runs
-  another, unsigned one is what antivirus software watches for.
+- **Signature check.** Once releases are signed, *Update* also checks the
+  installer's signature before running it.
